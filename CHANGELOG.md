@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.9.1 (2026-11-29)
+
+依存の `@shuji-bonji/s1000d-core` を `^0.20.0` に上げました。ツールの引数と応答の形は変わりません。S1000D Issue 4.2・4.1・4.0 の配布物で動かして見つかった問題（[shuji-bonji/s1000d-stack#14](https://github.com/shuji-bonji/s1000d-stack/issues/14)）のうち、次の 2 つが直ります。
+
+### 修正
+
+- **`brex` を省いた `explain_brex`・`lookup_value`・`list_notations` が、同じ DMC の既定 BREX のうち、発行番号がいちばん大きいものを使います。** Issue 4.2 の配布物には、元の `001-00` と Patch 4.2.B の `002-00` があり、これまでは `001-00` を使っていました。`check_against_brex` が DM の `brexDmRef` をたどって使う `002-00` と、見ている版が食い違っていました。既定 BREX が 1 つだけの配布物（Issue 7）では、結果は変わりません。
+- **先頭に BOM（U+FEFF）がある XML を読めます**（[shuji-bonji/s1000d-stack#23](https://github.com/shuji-bonji/s1000d-stack/issues/23)）。これまでは、`check_against_brex` が誤りを返していました。Issue 4.0 の Bike data set は、XML 195 件のうち 126 件が BOM で始まります。
+
 ## 0.9.0 (2026-11-24)
 
 Grok Build の試用（2026-11-05）の所見のうち、未確認だった F-13 を直しました（hub の `eval/hosts/grok-build/reports/2026-11/FINDINGS.md`）。
