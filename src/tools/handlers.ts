@@ -10,6 +10,7 @@ import {
   formatDmc,
   sameDmc,
   formatPmc,
+  isIssueString,
   lookupSns,
   matchesAnyObjectValue,
   parseDmc,
@@ -52,6 +53,18 @@ function endsChain(brex: BrexDocument): boolean {
   return parent === undefined || sameDmc(parent, brex.dmCode);
 }
 
+/** ツール引数 `issue`（`brex` を省いたとき、どの S1000D の版の既定 BREX を使うか）。省いたときは undefined */
+function issueArg(v: unknown): string | undefined {
+  if (v === undefined || v === null || v === '') return undefined;
+  if (!isIssueString(v))
+    throw new ToolInputError(
+      'input-error',
+      '/issue',
+      `issue must look like "7", "4.2" or "4.1.A", got ${JSON.stringify(v)}`,
+    );
+  return v;
+}
+
 function str(v: unknown): string | undefined {
   return typeof v === 'string' && v.trim() !== '' ? v.trim() : undefined;
 }
@@ -80,7 +93,10 @@ function ruleAppliesToContext(
 }
 
 async function explainBrex(args: Args) {
-  const located = await locateBrex(str(args.brex), { extraDirs: strArray(args.csdbDirs) });
+  const located = await locateBrex(str(args.brex), {
+    extraDirs: strArray(args.csdbDirs),
+    issue: issueArg(args.issue),
+  });
   const brex = located.brex;
   const kind = str(args.kind) ?? 'all';
   const wanted = contextToLocation(str(args.context));
@@ -135,13 +151,17 @@ async function explainBrex(args: Args) {
     nextOffset: offset + page.length < filtered.length ? offset + page.length : null,
     rules: page,
     _notes: notes(
+      ...located.notes,
       'allowedObjectFlag: 0 = must not be used, 1 = must be present, 2 = optional (value restricted when values are listed). Rules of kind "nonContext" cannot be checked automatically. Severity codes (brslNN) are project-defined and not interpreted here.',
     ),
   };
 }
 
 async function lookupSnsTool(args: Args) {
-  const located = await locateBrex(str(args.brex), { extraDirs: strArray(args.csdbDirs) });
+  const located = await locateBrex(str(args.brex), {
+    extraDirs: strArray(args.csdbDirs),
+    issue: issueArg(args.issue),
+  });
   let codes: {
     systemCode: string;
     subSystemCode?: string;
@@ -178,6 +198,7 @@ async function lookupSnsTool(args: Args) {
     exact: result?.exact ?? false,
     levels: result?.levels ?? [],
     _notes: notes(
+      ...located.notes,
       hasSns
         ? result
           ? undefined
@@ -200,7 +221,10 @@ function targetMatches(rule: BrexStructureRule, target: string): boolean {
 }
 
 async function lookupValue(args: Args) {
-  const located = await locateBrex(str(args.brex), { extraDirs: strArray(args.csdbDirs) });
+  const located = await locateBrex(str(args.brex), {
+    extraDirs: strArray(args.csdbDirs),
+    issue: issueArg(args.issue),
+  });
   const target = str(args.target);
   if (!target) throw new ToolInputError('input-error', '/target', '"target" is required');
   const value = str(args.value);
@@ -232,6 +256,7 @@ async function lookupValue(args: Args) {
     value,
     matches,
     _notes: notes(
+      ...located.notes,
       matches.length === 0
         ? endsChain(located.brex)
           ? 'No rule in this BREX mentions the target. That means the BREX does not restrict it here; the XML schema may still constrain it. This BREX ends the BREX chain (it has no parent BREX), so no parent BREX adds rules.'
@@ -242,7 +267,10 @@ async function lookupValue(args: Args) {
 }
 
 async function listNotations(args: Args) {
-  const located = await locateBrex(str(args.brex), { extraDirs: strArray(args.csdbDirs) });
+  const located = await locateBrex(str(args.brex), {
+    extraDirs: strArray(args.csdbDirs),
+    issue: issueArg(args.issue),
+  });
   const brex = located.brex;
   // 連鎖の終端の BREX では、親の BREX を見るよう案内しない（F-14）
   const checkFurther = endsChain(brex)
@@ -291,6 +319,7 @@ async function listNotations(args: Args) {
         }
       : undefined,
     _notes: notes(
+      ...located.notes,
       !restricts
         ? `This BREX has no notationRuleList, so it does not restrict illustration/multimedia formats. ${checkFurther}`
         : base.length === 0
@@ -313,6 +342,18 @@ function trimReport(report: BrexCheckReport, maxPerLayer: number, includeManual:
       schemaLocation: report.target.schemaLocation,
     },
     unresolvedBrex: report.unresolved.map((u) => formatDmc(u.dmCode)),
+    // 照合した層の中に S1000D の既定 BREX があるか。false のとき、既定 BREX の決まりには照合していない（#34）
+    defaultBrexReached: report.defaultBrexReached,
+    // 連鎖の中の既定 BREX の版が文書の版と違い、その層に照合しなかったときだけ付く（#34）
+    ...(report.issueMismatch
+      ? {
+          issueMismatch: {
+            documentIssue: report.issueMismatch.documentIssue,
+            brexIssue: report.issueMismatch.brexIssue,
+            brex: formatDmc(report.issueMismatch.dmCode),
+          },
+        }
+      : {}),
     layers: report.layers.map((l) => ({
       brex: formatDmc(l.brex.dmCode),
       title: l.brex.title,
@@ -361,6 +402,21 @@ async function checkAgainst(args: Args) {
   if (report.unresolved.length > 0) {
     notes.push(
       `Some BREX in the chain were not found (${report.unresolved.map((u) => formatDmc(u.dmCode)).join(', ')}). Searched: ${searchDirs({ extraDirs }).join(', ') || '(none)'}. ${specDir() ? '' : `S1000D_SPEC_DIR is not set, so the S1000D default BREX cannot be found. ${specDirHint()}`}`,
+    );
+  }
+  if (report.issueMismatch) {
+    const m = report.issueMismatch;
+    notes.push(
+      `The default BREX layer was NOT checked. The document follows S1000D Issue ${m.documentIssue}, but its BREX chain leads to the default BREX of Issue ${m.brexIssue} (${formatDmc(m.dmCode)}). A default BREX holds the rules of its own issue, so it is not used for a document of another issue; "passed" is false. The brexDmRef of the document, or of a BREX in its chain, names the default BREX of another issue. Tell the user; which BREX a document follows is the project's decision. To check against that BREX on purpose, pass it as "brex".`,
+    );
+  } else if (
+    !report.defaultBrexReached &&
+    report.unresolved.length === 0 &&
+    report.layers.length > 0 &&
+    followChain
+  ) {
+    notes.push(
+      `The BREX chain of this document does not reach an S1000D default BREX (the last BREX refers to itself or to no BREX). The ${report.layers.length} layer(s) checked do not include the rules of the S1000D default BREX; "passed" covers only the layers checked.`,
     );
   }
   return { ...trimReport(report, maxPerLayer, includeManual), _notes: notes };

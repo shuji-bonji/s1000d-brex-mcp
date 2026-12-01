@@ -34,6 +34,11 @@ An MCP server that lets an LLM read S1000D® BREX (Business Rules Exchange) data
 |---|---|
 | `S1000D_SPEC_DIR` | The folder where the S1000D distribution you obtained is extracted. The default BREX (`DMC-S1000D-*-04-10-0301-00A-022A-D_*.XML`) is searched for under it. Extract the inner zip files as well |
 | `S1000D_CSDB_DIR` | The folder that holds the project's data modules. Several folders can be given, separated by `:` (`;` on Windows). A BREX given by DMC, and the layers of the chain, are searched for here |
+| `S1000D_DEFAULT_ISSUE` | The default S1000D issue (written like `"4.2"`). It decides which issue's default BREX is used when both `brex` and `issue` are omitted. In the config file it is `defaultIssue`. Without it, Issue 7 |
+
+The default BREX is the data module that holds the rules of one issue of the specification, and its DMC differs by issue (`S1000D-J-04-10-0301-00A-022A-D` for Issue 7, `S1000D-F-…` for Issue 4.2). When distributions of several issues sit side by side under `S1000D_SPEC_DIR`, pass the issue of the data module in question in the `issue` argument of `explain_brex`, `lookup_sns`, `lookup_value` and `list_notations`. When both `brex` and `issue` are omitted, the default BREX of the configured issue is used, or of Issue 7 when nothing is configured. When the default BREX of only one issue is present, that one is used. `_notes` says which default BREX was used.
+
+`check_against_brex` does not check the default BREX of another issue than the document's (it returns `issueMismatch`, and `passed` is `false`). When the chain does not reach a default BREX, `defaultBrexReached` is `false`.
 
 Folders can also be given with the tool argument `csdbDirs`. When the argument is given, only those folders are used; `S1000D_CSDB_DIR` and `csdbDirs` in the config file are not used (they are not added together). The default BREX is still looked up under `S1000D_SPEC_DIR`. Folders that do not exist are skipped and listed in `_notes` of the response. A BREX can be given as a file path, as a DMC (the `DMC-` prefix is optional), or omitted (the default BREX).
 

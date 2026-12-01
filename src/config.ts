@@ -30,6 +30,8 @@ export const ENV = {
   specDir: 'S1000D_SPEC_DIR',
   /** プロジェクトの CSDB（データモジュールが置かれたフォルダー）。区切り文字で複数指定できる */
   csdbDirs: 'S1000D_CSDB_DIR',
+  /** 既定の S1000D の版。`brex` を省いたときに、どの版の既定 BREX を使うかを決める（引数 issue が無いとき） */
+  defaultIssue: 'S1000D_DEFAULT_ISSUE',
 } as const;
 
 /**

@@ -2,7 +2,7 @@
  * サーバを InMemoryTransport で叩き、ツール定義とハンドラの対応、各ツールの応答の形を確かめる。
  * テストデータは自作（券売機）。配布物は使わない。
  */
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -368,5 +368,142 @@ describe('check_against_brex', () => {
       delete process.env.S1000D_CSDB_DIR;
       rmSync(empty, { recursive: true, force: true });
     }
+  });
+});
+
+describe('既定 BREX と S1000D の版（#34）', () => {
+  const defaultCode = (sdc: string) =>
+    `<dmCode modelIdentCode="S1000D" systemDiffCode="${sdc}" systemCode="04" subSystemCode="1" subSubSystemCode="0" assyCode="0301" disassyCode="00" disassyCodeVariant="A" infoCode="022" infoCodeVariant="A" itemLocationCode="D"/>`;
+  /** 自作の「既定 BREX の形をした」最小の BREX。配布物の既定 BREX の内容は含まない */
+  const defaultBrexLike = (
+    sdc: string,
+    schemaIssue: string,
+  ) => `<?xml version="1.0" encoding="UTF-8"?>
+<dmodule xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.s1000d.org/S1000D_${schemaIssue}/xml_schema_flat/brex.xsd">
+  <identAndStatusSection>
+    <dmAddress><dmIdent>${defaultCode(sdc)}<language languageIsoCode="en" countryIsoCode="US"/><issueInfo issueNumber="001" inWork="00"/></dmIdent>
+      <dmAddressItems><issueDate year="2026" month="12" day="01"/><dmTitle><techName>Test ${schemaIssue}</techName><infoName>Business rules</infoName></dmTitle></dmAddressItems></dmAddress>
+    <dmStatus issueType="new"><security securityClassification="01"/>
+      <brexDmRef><dmRef><dmRefIdent>${defaultCode(sdc)}</dmRefIdent></dmRef></brexDmRef>
+    </dmStatus>
+  </identAndStatusSection>
+  <content><brex><contextRules><structureObjectRuleGroup><structureObjectRule>
+    <brDecisionRef brDecisionIdentNumber="TEST-${sdc}"/><objectPath allowedObjectFlag="2">//language/@countryIsoCode</objectPath><objectUse>country</objectUse>
+  </structureObjectRule></structureObjectRuleGroup></contextRules></brex></content>
+</dmodule>`;
+  /** `schemaIssue` の版で、既定 BREX `sdc` を参照する最小の文書 */
+  const docXml = (schemaIssue: string, sdc: string) => `<?xml version="1.0" encoding="UTF-8"?>
+<dmodule xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.s1000d.org/S1000D_${schemaIssue}/xml_schema_flat/descript.xsd">
+  <identAndStatusSection>
+    <dmAddress><dmIdent><dmCode modelIdentCode="TEST" systemDiffCode="A" systemCode="10" subSystemCode="2" subSubSystemCode="0" assyCode="00" disassyCode="00" disassyCodeVariant="A" infoCode="040" infoCodeVariant="A" itemLocationCode="D"/><language languageIsoCode="en" countryIsoCode="US"/><issueInfo issueNumber="001" inWork="00"/></dmIdent>
+      <dmAddressItems><issueDate year="2026" month="12" day="01"/><dmTitle><techName>T</techName></dmTitle></dmAddressItems></dmAddress>
+    <dmStatus issueType="new"><security securityClassification="01"/>
+      <brexDmRef><dmRef><dmRefIdent>${defaultCode(sdc)}</dmRefIdent></dmRef></brexDmRef>
+    </dmStatus>
+  </identAndStatusSection>
+  <content><description><para>x</para></description></content>
+</dmodule>`;
+  const fileName = (sdc: string) => `DMC-S1000D-${sdc}-04-10-0301-00A-022A-D_001-00_EN-US.XML`;
+
+  let both: string; // Issue 4.2（F）と Issue 7（J）の既定 BREX を並べて置いた配布物の形
+  let only42: string; // Issue 4.2 の既定 BREX だけ
+  beforeAll(() => {
+    both = mkdtempSync(join(tmpdir(), 's1000d-brex-mcp-issues-'));
+    only42 = mkdtempSync(join(tmpdir(), 's1000d-brex-mcp-only42-'));
+    mkdirSync(join(both, 'issue-4.2'));
+    mkdirSync(join(both, 'issue-7'));
+    writeFileSync(join(both, 'issue-4.2', fileName('F')), defaultBrexLike('F', '4-2'));
+    writeFileSync(join(both, 'issue-7', fileName('J')), defaultBrexLike('J', '7'));
+    writeFileSync(join(only42, fileName('F')), defaultBrexLike('F', '4-2'));
+  });
+  afterAll(() => {
+    rmSync(both, { recursive: true, force: true });
+    rmSync(only42, { recursive: true, force: true });
+    delete process.env.S1000D_SPEC_DIR;
+    delete process.env.S1000D_DEFAULT_ISSUE;
+  });
+  const used = (r: { data: { brex: { dmc?: string } | string } }) =>
+    typeof r.data.brex === 'string' ? r.data.brex : r.data.brex.dmc;
+
+  it('brex を省くと、issue の版の既定 BREX を使う。省くと設定の版、設定も無ければ Issue 7', async () => {
+    process.env.S1000D_SPEC_DIR = both;
+    const builtIn = await call('lookup_sns', { systemCode: '10' });
+    expect(used(builtIn)).toBe('S1000D-J-04-10-0301-00A-022A-D');
+    expect(builtIn.data._notes.join(' ')).toContain('the S1000D default BREX of Issue 7');
+    expect(builtIn.data._notes.join(' ')).toContain('Default BREX of Issue 4.2, 7 are present');
+    const named = await call('lookup_sns', { systemCode: '10', issue: '4.2' });
+    expect(used(named)).toBe('S1000D-F-04-10-0301-00A-022A-D');
+    expect(named.data._notes.join(' ')).toContain('chosen by "issue"');
+    process.env.S1000D_DEFAULT_ISSUE = '4.2';
+    const configured = await call('lookup_sns', { systemCode: '10' });
+    expect(used(configured)).toBe('S1000D-F-04-10-0301-00A-022A-D');
+    expect(configured.data._notes.join(' ')).toContain('S1000D_DEFAULT_ISSUE');
+    delete process.env.S1000D_DEFAULT_ISSUE;
+    // 4 つのツールとも issue を受け取る
+    for (const [name, args] of [
+      ['explain_brex', {}],
+      ['lookup_value', { target: 'countryIsoCode' }],
+      ['list_notations', {}],
+    ] as const) {
+      const r = await call(name, { ...args, issue: '4.2' });
+      expect(r.isError, name).toBe(false);
+      expect(r.data._notes.join(' '), name).toContain('S1000D-F-04-10-0301-00A-022A-D');
+    }
+  });
+
+  it('名指しした版の既定 BREX が無ければ not-found。別の版のものを代わりにしない', async () => {
+    process.env.S1000D_SPEC_DIR = both;
+    const r = await call('explain_brex', { issue: '6' });
+    expect(r.isError).toBe(false);
+    expect(r.data.error).toMatchObject({ code: 'not-found', path: '/issue' });
+    expect(r.data.error.detail).toContain('Issue 4.2, 7 are present');
+    const bad = await call('explain_brex', { issue: 'Issue 7' });
+    expect(bad.isError || bad.data?.error?.code === 'input-error').toBe(true);
+  });
+
+  it('既定 BREX が 1 つの版だけなら、版を渡さなくてもそれを使い、設定の版と違うことを注記する', async () => {
+    process.env.S1000D_SPEC_DIR = only42;
+    const r = await call('lookup_sns', { systemCode: '10' });
+    expect(used(r)).toBe('S1000D-F-04-10-0301-00A-022A-D');
+    expect(r.data._notes.join(' ')).toContain('it is the only default BREX present');
+    // brex を渡したときは、issue を見ない
+    const given = await call('lookup_sns', { systemCode: '10', brex: projectBrex, issue: '7' });
+    expect(used(given)).toBe('KENBAIKI-A-00-00-00-00A-022A-D');
+  });
+
+  it('check_against_brex は、文書と版の違う既定 BREX には照合せず、issueMismatch を返す', async () => {
+    process.env.S1000D_SPEC_DIR = both;
+    const mismatch = await call('check_against_brex', { xml: docXml('4-2', 'J') });
+    expect(mismatch.isError).toBe(false);
+    expect(mismatch.data.passed).toBe(false);
+    expect(mismatch.data.layers).toEqual([]);
+    expect(mismatch.data.defaultBrexReached).toBe(false);
+    expect(mismatch.data.issueMismatch).toEqual({
+      documentIssue: '4.2',
+      brexIssue: '7',
+      brex: 'S1000D-J-04-10-0301-00A-022A-D',
+    });
+    expect(mismatch.data._notes.join(' ')).toContain('The default BREX layer was NOT checked');
+    // 文書の版の既定 BREX には、これまでどおり照合する
+    const same = await call('check_against_brex', { xml: docXml('4-2', 'F') });
+    expect(same.data.passed).toBe(true);
+    expect(same.data.layers).toHaveLength(1);
+    expect(same.data.defaultBrexReached).toBe(true);
+    expect(same.data.issueMismatch).toBeUndefined();
+    // "brex" で名指しした層は、版を比べずに照合する
+    const onPurpose = await call('check_against_brex', {
+      xml: docXml('4-2', 'F'),
+      brex: 'S1000D-J-04-10-0301-00A-022A-D',
+    });
+    expect(onPurpose.data.layers).toHaveLength(2);
+  });
+
+  it('check_against_brex は、連鎖が既定 BREX に届かないことを defaultBrexReached と注記で知らせる', async () => {
+    delete process.env.S1000D_SPEC_DIR;
+    const r = await call('check_against_brex', { path: dm, csdbDirs: [fixtures] });
+    expect(r.data.layers.length).toBeGreaterThan(0);
+    expect(r.data.unresolvedBrex).toEqual([]);
+    expect(r.data.defaultBrexReached).toBe(false);
+    expect(r.data._notes.join(' ')).toContain('does not reach an S1000D default BREX');
   });
 });

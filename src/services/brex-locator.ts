@@ -8,9 +8,13 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import {
   BrexLocateError,
+  baseIssueOfPatch,
   createDirectoryBrexResolver,
   findDefaultBrex as coreFindDefaultBrex,
+  findDefaultBrexes,
+  formatDmc,
   locateBrex as coreLocateBrex,
+  resolveBuildIssue,
   type BrexDocument,
   type BrexResolver,
   type LocatedBrex,
@@ -20,9 +24,14 @@ import { ToolInputError, type ToolErrorCode } from '../errors.js';
 
 export type { LocatedBrex };
 
+/** 見つけた BREX と、どの BREX を使ったかの注記（既定 BREX を、S1000D の版で選んだときなど。無ければ空） */
+export type LocatedBrexWithNotes = LocatedBrex & { notes: string[] };
+
 export interface LocatorOptions {
   /** ツール引数の csdbDirs */
   extraDirs?: string[];
+  /** ツール引数の issue。`brex` を省いたとき、どの S1000D の版の既定 BREX を使うか */
+  issue?: string;
 }
 
 const isDir = (d: string) => existsSync(d) && statSync(d).isDirectory();
@@ -83,12 +92,81 @@ function hint(e: BrexLocateError, options: LocatorOptions): string {
   }
 }
 
+/**
+ * `brex` を省いたときの既定 BREX を、S1000D の版で選ぶ（shuji-bonji/s1000d-stack#34）。
+ *
+ * 既定 BREX は、その版の仕様書の決まりを書いたもので、版ごとに DMC が違う。版の違う配布物を並べて置いたフォルダーでは、
+ * 既定 BREX が複数見つかるので、先に見つかったものにせず、次の順で版を決める:
+ * ツール引数 `issue` → 利用者の設定（S1000D_DEFAULT_ISSUE・設定ファイルの defaultIssue）→ 組み込みの既定（Issue 7）。
+ * 引数で名指しした版の既定 BREX が無ければ not-found。設定か組み込みの既定の版のものが無いときは、
+ * 見つかった既定 BREX が 1 つの版だけならそれを使い、複数の版があれば not-found にして、`issue` を渡すよう案内する。
+ * 既定 BREX が 1 つも無ければ undefined（呼ぶ側が、これまでと同じ案内を返す）。
+ */
+function locateDefaultBrex(options: LocatorOptions): LocatedBrexWithNotes | undefined {
+  const dirs = searchDirs(options);
+  const all = findDefaultBrexes(dirs);
+  if (all.length === 0) return undefined;
+  const baseOf = (issue: string) => baseIssueOfPatch(issue) ?? issue;
+  const present = [
+    ...new Set(all.flatMap((f) => (f.brex.specIssue ? [baseOf(f.brex.specIssue)] : []))),
+  ];
+  const wanted = resolveBuildIssue(options.issue, stackConfig());
+  const from =
+    wanted.source === 'argument'
+      ? '"issue"'
+      : wanted.source === 'env'
+        ? `the default issue the user set in ${ENV.defaultIssue}`
+        : wanted.source === 'config'
+          ? `the default issue the user set as "defaultIssue" in ${stackConfig().configPath}`
+          : 'the built-in default (no "issue" was passed and no default issue is set)';
+  const describe = (f: { brex: BrexDocument }) =>
+    `the S1000D default BREX of Issue ${f.brex.specIssue ?? '(unknown)'} (${formatDmc(f.brex.dmCode)})`;
+  const found = coreFindDefaultBrex(dirs, undefined, { issue: wanted.issue });
+  if (found) {
+    // 既定 BREX が 1 つの版だけで、版を名指ししていないときは、これまでと同じ応答にする（注記を足さない）
+    const quiet = wanted.source === 'default' && present.length <= 1;
+    return {
+      brex: found.brex,
+      source: 'default',
+      path: found.path,
+      notes: quiet
+        ? []
+        : [
+            `brex: "brex" was omitted, so ${describe(found)} was used, chosen by ${from}.${present.length > 1 ? ` Default BREX of Issue ${present.join(', ')} are present; pass "issue" to use another.` : ''}`,
+          ],
+    };
+  }
+  const list = present.length > 0 ? `Issue ${present.join(', ')}` : 'an unknown issue';
+  if (wanted.source === 'argument' || present.length > 1) {
+    throw new ToolInputError(
+      'not-found',
+      wanted.source === 'argument' ? '/issue' : '/brex',
+      `No S1000D default BREX of Issue ${wanted.issue} was found (Issue ${wanted.issue} comes from ${from}). Default BREX of ${list} are present under ${ENV.specDir} / the CSDB folders. A default BREX holds the rules of its own issue, so another issue's default BREX is not used in its place: pass "issue" with one of the issues present, or pass "brex" as a file path or DMC.`,
+    );
+  }
+  // 見つかった既定 BREX は 1 つの版だけ。設定か組み込みの既定の版とは違うが、ほかに選びようが無いので使い、そう知らせる
+  const only = coreFindDefaultBrex(dirs);
+  if (!only) return undefined;
+  return {
+    brex: only.brex,
+    source: 'default',
+    path: only.path,
+    notes: [
+      `brex: "brex" was omitted, so ${describe(only)} was used: it is the only default BREX present. Issue ${wanted.issue}, from ${from}, has no default BREX here.`,
+    ],
+  };
+}
+
 export async function locateBrex(
   spec: string | undefined,
   options: LocatorOptions = {},
-): Promise<LocatedBrex> {
+): Promise<LocatedBrexWithNotes> {
   try {
-    return await coreLocateBrex(spec, { dirs: searchDirs(options) });
+    if (spec === undefined || spec.trim() === '') {
+      const located = locateDefaultBrex(options);
+      if (located) return located;
+    }
+    return { ...(await coreLocateBrex(spec, { dirs: searchDirs(options) })), notes: [] };
   } catch (e) {
     if (e instanceof BrexLocateError) {
       const code: ToolErrorCode =

@@ -34,6 +34,11 @@ S1000D® の BREX（Business Rules Exchange）データモジュールを LLM �
 |---|---|
 | `S1000D_SPEC_DIR` | 利用者が入手した S1000D の配布物を展開したフォルダー。既定 BREX（`DMC-S1000D-*-04-10-0301-00A-022A-D_*.XML`）をこの下から探します。内側の zip も展開しておいてください |
 | `S1000D_CSDB_DIR` | プロジェクトのデータモジュールが置かれたフォルダー。`:`（Windows は `;`）区切りで複数指定できます。BREX を DMC で指定したときや、連鎖をたどるときにここから探します |
+| `S1000D_DEFAULT_ISSUE` | 既定の S1000D の Issue（`"4.2"` のように書きます）。`brex` と `issue` を省いたときに、どの Issue の既定 BREX を使うかを決めます。設定ファイルでは `defaultIssue` です。無ければ Issue 7 |
+
+既定 BREX は、その Issue の仕様書の決まりを書いたデータモジュールで、Issue ごとに DMC が違います（Issue 7 は `S1000D-J-04-10-0301-00A-022A-D`、Issue 4.2 は `S1000D-F-…`）。Issue の違う配布物を `S1000D_SPEC_DIR` の下に並べて置いているときは、`explain_brex`・`lookup_sns`・`lookup_value`・`list_notations` の引数 `issue` で、調べたいデータモジュールの Issue を渡してください。`brex` も `issue` も省くと、設定の Issue、設定も無ければ Issue 7 の既定 BREX を使います。既定 BREX が 1 つの Issue のものだけなら、それを使います。どの既定 BREX を使ったかは、`_notes` に書きます。
+
+`check_against_brex` は、文書の Issue と違う Issue の既定 BREX には照合しません（`issueMismatch` を返し、`passed` は `false`）。連鎖が既定 BREX に届かないときは、`defaultBrexReached` が `false` になります。
 
 ツールの引数 `csdbDirs` でフォルダーを指定することもできます。引数で渡したときは、そのフォルダーだけを使い、`S1000D_CSDB_DIR` と設定ファイルの `csdbDirs` は使いません（足し合わせません）。既定 BREX は、これまでどおり `S1000D_SPEC_DIR` から探します。存在しないフォルダーは使わず、応答の `_notes` に書きます。BREX は、ファイルのパス、DMC（`DMC-` 接頭辞は任意）、省略（既定 BREX）のどれでも指定できます。
 

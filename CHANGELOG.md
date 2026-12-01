@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.10.0（未公開）
+
+既定 BREX を、S1000D の Issue に合わせて扱うようにしました（[shuji-bonji/s1000d-stack#34](https://github.com/shuji-bonji/s1000d-stack/issues/34)、D-47）。依存の `@shuji-bonji/s1000d-core` を `^0.20.0` から `^0.27.0` に上げました。
+
+> [!IMPORTANT]
+> 既存の結果が変わります。
+>
+> - **`brex` を省いたときに使う既定 BREX。** Issue の違う配布物を `S1000D_SPEC_DIR` の下に並べて置いているとき、これまでは、先に見つかった既定 BREX を使っていました（Issue 4.0・4.1・4.2・7 を並べたフォルダーでは、Issue 4.0 の `S1000D-A-…`）。これからは、引数 `issue`、設定（`S1000D_DEFAULT_ISSUE`・設定ファイルの `defaultIssue`）、Issue 7 の順で決めた Issue の既定 BREX を使います。その Issue の既定 BREX が無く、ほかの Issue のものが複数あるときは、`not-found` を返します。
+> - **`check_against_brex`。** 文書か、連鎖の中の BREX が、文書と違う Issue の既定 BREX を `brexDmRef` で指しているとき、その既定 BREX には照合しません。`passed` は `false` になり、`issueMismatch` が付きます。
+> - `check_against_brex` の応答に `defaultBrexReached` が増えます。
+>
+> 配布物を 1 つの Issue だけ置いている環境では、使う既定 BREX も、照合の結果も変わりません。
+
+### 追加
+
+- **引数 `issue`**（`explain_brex`・`lookup_sns`・`lookup_value`・`list_notations`）。`brex` を省いたときに、どの Issue の既定 BREX を使うかを渡します（`"7"`・`"4.2"`。パッチの `"4.1.A"` は、元の Issue の既定 BREX を選びます）。`brex` を渡したときは使いません。
+- **設定 `defaultIssue`（環境変数は `S1000D_DEFAULT_ISSUE`）を読みます。** `issue` を省いたときの Issue です。s1000d-writer-mcp と同じ設定です。
+- どの既定 BREX を使ったかを `_notes` に書きます（Issue で選んだとき）。既定 BREX が 1 つの Issue のものだけで、`issue` も設定も無いときは、これまでと同じ応答です。
+- **`check_against_brex` の `defaultBrexReached` と `issueMismatch`。** `defaultBrexReached` は、照合した層の中に S1000D の既定 BREX があるか。連鎖が、自分自身を参照する自作の BREX で終わるときは `false` で、`passed` は変えません。`issueMismatch`（`{ documentIssue, brexIssue, brex }`）は、違う Issue の既定 BREX に照合しなかったときだけ付きます。どちらも `_notes` に文を書きます。
+
+### 変更
+
+- Issue は、パッチを外した元の Issue で比べます（`S1000D_4-1` を宣言した文書と、`S1000D_4-1-A` を宣言する既定 BREX は同じ Issue）。比べるのは既定 BREX だけで、プロジェクトの BREX が文書と違う Issue のスキーマで書かれていても、照合します。
+- `check_against_brex` の `brex` で名指しした層は、Issue を比べずに照合します。違う Issue の既定 BREX に、意図して照合したいときに使えます。
+- core を 0.20.0 から 0.27.0 に上げたことで、英字の付いたパッチの Issue（`S1000D_4-1-A`）を `4.1.A` と読むようになります。
+
+### テスト
+
+- 自作のテストを 5 件足しました（`src/server.test.ts`）。
+
 ## 0.9.1 (2026-11-29)
 
 依存の `@shuji-bonji/s1000d-core` を `^0.20.0` に上げました。ツールの引数と応答の形は変わりません。S1000D Issue 4.2・4.1・4.0 の配布物で動かして見つかった問題（[shuji-bonji/s1000d-stack#14](https://github.com/shuji-bonji/s1000d-stack/issues/14)）のうち、次の 2 つが直ります。

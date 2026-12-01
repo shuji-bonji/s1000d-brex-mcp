@@ -9,7 +9,14 @@ export type ToolDefinition = Omit<Tool, 'inputSchema'> & { inputSchema: JsonSche
 const brexParam = {
   type: 'string',
   description:
-    'Which BREX to use: a file path to a BREX data module (.xml), or a DMC (e.g. "KENBAIKI-A-00-00-00-00A-022A-D", "DMC-" prefix optional) searched in csdbDirs / S1000D_CSDB_DIR / S1000D_SPEC_DIR. Omit to use the S1000D default BREX found under S1000D_SPEC_DIR.',
+    'Which BREX to use: a file path to a BREX data module (.xml), or a DMC (e.g. "KENBAIKI-A-00-00-00-00A-022A-D", "DMC-" prefix optional) searched in csdbDirs / S1000D_CSDB_DIR / S1000D_SPEC_DIR. Omit to use the S1000D default BREX found under S1000D_SPEC_DIR (of the issue given by "issue", where the tool has it).',
+} as const;
+
+const issueParam = {
+  type: 'string',
+  pattern: '^[0-9]+(\\.[0-9]+)*(\\.[A-Z])?$',
+  description:
+    'Only used when "brex" is omitted: the S1000D issue whose default BREX to use, e.g. "7", "4.2" or "4.1" (a patch such as "4.1.A" selects the default BREX of the issue it patches). When omitted too: the default issue the user set (S1000D_DEFAULT_ISSUE, or "defaultIssue" in ~/.config/s1000d-stack/config.json), else "7"; if the default BREX of only one issue is present, that one is used. A default BREX holds the rules of its own issue and its DMC differs by issue, so pass the issue of the data module in question when distributions of several issues are present. _notes says which default BREX was used when it was chosen by issue.',
 } as const;
 
 const csdbDirsParam = {
@@ -28,6 +35,7 @@ export const tools: ToolDefinition[] = [
       type: 'object',
       properties: {
         brex: brexParam,
+        issue: issueParam,
         csdbDirs: csdbDirsParam,
         kind: {
           type: 'string',
@@ -73,6 +81,7 @@ export const tools: ToolDefinition[] = [
       type: 'object',
       properties: {
         brex: brexParam,
+        issue: issueParam,
         csdbDirs: csdbDirsParam,
         dmc: { type: 'string', description: 'A DMC whose SNS part should be looked up.' },
         systemCode: {
@@ -94,6 +103,7 @@ export const tools: ToolDefinition[] = [
       type: 'object',
       properties: {
         brex: brexParam,
+        issue: issueParam,
         csdbDirs: csdbDirsParam,
         target: {
           type: 'string',
@@ -122,6 +132,7 @@ export const tools: ToolDefinition[] = [
       type: 'object',
       properties: {
         brex: brexParam,
+        issue: issueParam,
         csdbDirs: csdbDirsParam,
         context: {
           type: 'string',
