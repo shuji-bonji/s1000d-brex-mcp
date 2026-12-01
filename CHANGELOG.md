@@ -1,8 +1,8 @@
 # Changelog
 
-## 0.10.0（未公開）
+## 0.10.0 (2026-12-02)
 
-既定 BREX を、S1000D の Issue に合わせて扱うようにしました（[shuji-bonji/s1000d-stack#34](https://github.com/shuji-bonji/s1000d-stack/issues/34)、D-47）。依存の `@shuji-bonji/s1000d-core` を `^0.20.0` から `^0.27.0` に上げました。
+既定 BREX を、S1000D の Issue に合わせて扱うようにしました（[shuji-bonji/s1000d-stack#34](https://github.com/shuji-bonji/s1000d-stack/issues/34)、D-47）。依存の `@shuji-bonji/s1000d-core` を `^0.20.0` から `^0.28.0` に上げました。
 
 > [!IMPORTANT]
 > 既存の結果が変わります。
@@ -11,10 +11,13 @@
 > - **`check_against_brex`。** 文書か、連鎖の中の BREX が、文書と違う Issue の既定 BREX を `brexDmRef` で指しているとき、その既定 BREX には照合しません。`passed` は `false` になり、`issueMismatch` が付きます。
 > - `check_against_brex` の応答に `defaultBrexReached` が増えます。
 >
-> 配布物を 1 つの Issue だけ置いている環境では、使う既定 BREX も、照合の結果も変わりません。
+> - **`check_against_brex` で、`brexDmRef` が、いちばん新しい版でない BREX を指している文書。** これまでは、`brexDmRef` の発行番号（`issueInfo`）を見ずに、同じ DMC の BREX のうち発行番号のいちばん大きいものに照合していました。これからは、書かれた発行番号の BREX に照合します（[shuji-bonji/s1000d-stack#37](https://github.com/shuji-bonji/s1000d-stack/issues/37)、D-48）。発行番号が無い文書と、書かれた発行番号の BREX が無い文書は、これまでどおりです。
+>
+> 配布物を 1 つの Issue だけ置いていて、`brexDmRef` に発行番号を書いていない環境では、使う既定 BREX も、照合の結果も変わりません。
 
 ### 追加
 
+- **`check_against_brex` の層ごとの発行番号（#37）。** `layers[]` に、照合に使った BREX の発行番号 `issue`（`004-00` の形）と、`brexDmRef` が指した発行番号 `requestedIssue` を返します。指した版が無く別の版で照合したときは `requestedIssueNotFound`、照合に使った版より新しい版があるときは `newerIssue`、作業中の版で照合したときは `inWork` が付き、`_notes` にも書きます。`passed` は、この 3 つでは変えません。連鎖の 2 層目以降にも同じ決まりを当てます。`brex` で名指しした層には付きません。
 - **引数 `issue`**（`explain_brex`・`lookup_sns`・`lookup_value`・`list_notations`）。`brex` を省いたときに、どの Issue の既定 BREX を使うかを渡します（`"7"`・`"4.2"`。パッチの `"4.1.A"` は、元の Issue の既定 BREX を選びます）。`brex` を渡したときは使いません。
 - **設定 `defaultIssue`（環境変数は `S1000D_DEFAULT_ISSUE`）を読みます。** `issue` を省いたときの Issue です。s1000d-writer-mcp と同じ設定です。
 - どの既定 BREX を使ったかを `_notes` に書きます（Issue で選んだとき）。既定 BREX が 1 つの Issue のものだけで、`issue` も設定も無いときは、これまでと同じ応答です。

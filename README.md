@@ -40,6 +40,8 @@ The default BREX is the data module that holds the rules of one issue of the spe
 
 `check_against_brex` does not check the default BREX of another issue than the document's (it returns `issueMismatch`, and `passed` is `false`). When the chain does not reach a default BREX, `defaultBrexReached` is `false`.
 
+When a `brexDmRef` gives an issue number (`issueInfo`), the document is checked against that issue of the BREX. In `layers[]`, `issue` is the issue that was used and `requestedIssue` is the issue that the `brexDmRef` names. `requestedIssueNotFound` is added when the named issue was not found and another issue was used, `newerIssue` when a newer issue exists, and `inWork` when an in-work issue was used. None of these three changes `passed`.
+
 Folders can also be given with the tool argument `csdbDirs`. When the argument is given, only those folders are used; `S1000D_CSDB_DIR` and `csdbDirs` in the config file are not used (they are not added together). The default BREX is still looked up under `S1000D_SPEC_DIR`. Folders that do not exist are skipped and listed in `_notes` of the response. A BREX can be given as a file path, as a DMC (the `DMC-` prefix is optional), or omitted (the default BREX).
 
 A mistake that the caller can fix by changing an argument is returned not as a tool failure (`isError`) but as `error: { code, path, detail }`, the same shape as the other S1000D Stack servers. `code` is one of `file-not-found` (no such file), `not-found` (the BREX given by DMC, or the default BREX, was not found) and `input-error` (an argument is malformed or missing), and `path` names the argument to fix (`/brex`, `/path` and so on).

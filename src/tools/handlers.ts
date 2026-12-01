@@ -329,6 +329,34 @@ async function listNotations(args: Args) {
   };
 }
 
+const formatIssue = (i: { issueNumber: string; inWork: string }) => `${i.issueNumber}-${i.inWork}`;
+
+/** 層ごとの、BREX の発行番号にかかわる注記（shuji-bonji/s1000d-stack#37） */
+function layerIssueNotes(report: BrexCheckReport): string[] {
+  const notes: string[] = [];
+  for (const l of report.layers) {
+    const s = l.selection;
+    if (!s) continue;
+    const brex = formatDmc(l.brex.dmCode);
+    const used = s.used ? formatIssue(s.used) : '(unknown issue)';
+    if (s.requestedNotFound && s.requested) {
+      notes.push(
+        `The brexDmRef names issue ${formatIssue(s.requested)} of ${brex}, but that issue was not found. Issue ${used} was used instead, so the result of this layer is against issue ${used}, not against the issue the document names. Tell the user which issue was named and which was used.`,
+      );
+    } else if (s.newerIssue) {
+      notes.push(
+        `${brex} was checked at issue ${used}${s.requested ? ', the issue named by the brexDmRef' : ''}. A newer issue (${formatIssue(s.newerIssue)}) of this BREX was also found and was NOT used. The result does not show that the document follows the rules of the newer issue. To check against the newer issue on purpose, pass that file as "brex".`,
+      );
+    }
+    if (s.inWork) {
+      notes.push(
+        `${brex} was checked at issue ${used}, which is an in-work issue (inWork is not "00"). Its rules are not released and can still change.`,
+      );
+    }
+  }
+  return notes;
+}
+
 function trimReport(report: BrexCheckReport, maxPerLayer: number, includeManual: boolean) {
   return {
     passed: report.passed,
@@ -356,6 +384,12 @@ function trimReport(report: BrexCheckReport, maxPerLayer: number, includeManual:
       : {}),
     layers: report.layers.map((l) => ({
       brex: formatDmc(l.brex.dmCode),
+      // 照合に使った BREX の発行番号（`issueNumber`-`inWork`）と、brexDmRef が指した発行番号との関係（#37）
+      ...(l.brex.issueInfo ? { issue: formatIssue(l.brex.issueInfo) } : {}),
+      ...(l.selection?.requested ? { requestedIssue: formatIssue(l.selection.requested) } : {}),
+      ...(l.selection?.requestedNotFound ? { requestedIssueNotFound: true } : {}),
+      ...(l.selection?.newerIssue ? { newerIssue: formatIssue(l.selection.newerIssue) } : {}),
+      ...(l.selection?.inWork ? { inWork: true } : {}),
       title: l.brex.title,
       evaluatedRules: l.evaluatedRules,
       violationCount: l.violations.length,
@@ -419,6 +453,7 @@ async function checkAgainst(args: Args) {
       `The BREX chain of this document does not reach an S1000D default BREX (the last BREX refers to itself or to no BREX). The ${report.layers.length} layer(s) checked do not include the rules of the S1000D default BREX; "passed" covers only the layers checked.`,
     );
   }
+  notes.push(...layerIssueNotes(report));
   return { ...trimReport(report, maxPerLayer, includeManual), _notes: notes };
 }
 

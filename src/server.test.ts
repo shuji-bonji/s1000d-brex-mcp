@@ -507,3 +507,95 @@ describe('既定 BREX と S1000D の版（#34）', () => {
     expect(r.data._notes.join(' ')).toContain('does not reach an S1000D default BREX');
   });
 });
+
+describe('brexDmRef が指す発行番号（#37）', () => {
+  const brexCode = `<dmCode modelIdentCode="TESTPRJ" systemDiffCode="A" systemCode="00" subSystemCode="0" subSubSystemCode="0" assyCode="00" disassyCode="00" disassyCodeVariant="A" infoCode="022" infoCodeVariant="A" itemLocationCode="D"/>`;
+  const BREX = 'TESTPRJ-A-00-00-00-00A-022A-D';
+  const issueXml = (issue?: string) =>
+    issue
+      ? `<issueInfo issueNumber="${issue.split('-')[0]}" inWork="${issue.split('-')[1]}"/>`
+      : '';
+  /** 自作の最小の BREX（自分自身を参照する）。`forbidTitle` のときは dmTitle を禁じるので、どの文書も違反になる */
+  const brexXml = (issue: string, forbidTitle: boolean) => `<?xml version="1.0" encoding="UTF-8"?>
+<dmodule xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.s1000d.org/S1000D_7/xml_schema_flat/brex.xsd">
+  <identAndStatusSection>
+    <dmAddress><dmIdent>${brexCode}<language languageIsoCode="en" countryIsoCode="US"/>${issueXml(issue)}</dmIdent>
+      <dmAddressItems><issueDate year="2026" month="12" day="02"/><dmTitle><techName>Test</techName><infoName>Business rules</infoName></dmTitle></dmAddressItems></dmAddress>
+    <dmStatus issueType="new"><security securityClassification="01"/>
+      <brexDmRef><dmRef><dmRefIdent>${brexCode}</dmRefIdent></dmRef></brexDmRef>
+    </dmStatus>
+  </identAndStatusSection>
+  <content><brex><contextRules><structureObjectRuleGroup><structureObjectRule>
+    <brDecisionRef brDecisionIdentNumber="TEST-00001"/><objectPath allowedObjectFlag="${forbidTitle ? '0' : '2'}">//dmTitle</objectPath><objectUse>title</objectUse>
+  </structureObjectRule></structureObjectRuleGroup></contextRules></brex></content>
+</dmodule>`;
+  /** BREX を、発行番号 `brexIssue`（省くと発行番号なし）で参照する最小の文書 */
+  const docXml = (brexIssue?: string) => `<?xml version="1.0" encoding="UTF-8"?>
+<dmodule xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.s1000d.org/S1000D_7/xml_schema_flat/descript.xsd">
+  <identAndStatusSection>
+    <dmAddress><dmIdent><dmCode modelIdentCode="TESTPRJ" systemDiffCode="A" systemCode="10" subSystemCode="2" subSubSystemCode="0" assyCode="00" disassyCode="00" disassyCodeVariant="A" infoCode="040" infoCodeVariant="A" itemLocationCode="D"/><language languageIsoCode="en" countryIsoCode="US"/><issueInfo issueNumber="001" inWork="00"/></dmIdent>
+      <dmAddressItems><issueDate year="2026" month="12" day="02"/><dmTitle><techName>T</techName></dmTitle></dmAddressItems></dmAddress>
+    <dmStatus issueType="new"><security securityClassification="01"/>
+      <brexDmRef><dmRef><dmRefIdent>${brexCode}${issueXml(brexIssue)}</dmRefIdent></dmRef></brexDmRef>
+    </dmStatus>
+  </identAndStatusSection>
+  <content><description><para>x</para></description></content>
+</dmodule>`;
+
+  let csdb: string;
+  beforeAll(() => {
+    csdb = mkdtempSync(join(tmpdir(), 's1000d-brex-mcp-brexissue-'));
+    // 001-00 は何も禁じない。002-00 は dmTitle を禁じる。002-01 は作業中の版
+    writeFileSync(join(csdb, `DMC-${BREX}_001-00_EN-US.XML`), brexXml('001-00', false));
+    writeFileSync(join(csdb, `DMC-${BREX}_002-00_EN-US.XML`), brexXml('002-00', true));
+  });
+  afterAll(() => rmSync(csdb, { recursive: true, force: true }));
+
+  it('発行番号があれば、その版の BREX で照合し、もっと新しい版があることを知らせる', async () => {
+    const r = await call('check_against_brex', { xml: docXml('001-00'), csdbDirs: [csdb] });
+    expect(r.data.passed).toBe(true);
+    expect(r.data.layers[0]).toMatchObject({
+      brex: BREX,
+      issue: '001-00',
+      requestedIssue: '001-00',
+      newerIssue: '002-00',
+      violationCount: 0,
+    });
+    expect(r.data.layers[0].requestedIssueNotFound).toBeUndefined();
+    const notes = r.data._notes.join(' ');
+    expect(notes).toContain('A newer issue (002-00)');
+    expect(notes).toContain('was NOT used');
+  });
+
+  it('発行番号が無ければ、いちばん新しい版で照合する（これまでと同じ）', async () => {
+    const r = await call('check_against_brex', { xml: docXml(), csdbDirs: [csdb] });
+    expect(r.data.passed).toBe(false);
+    expect(r.data.layers[0]).toMatchObject({ brex: BREX, issue: '002-00', violationCount: 1 });
+    expect(r.data.layers[0].requestedIssue).toBeUndefined();
+    expect(r.data.layers[0].newerIssue).toBeUndefined();
+    expect(r.data._notes.join(' ')).not.toContain('A newer issue');
+  });
+
+  it('指した版が無ければ、いちばん新しい版で照合し、そのことを知らせる', async () => {
+    const r = await call('check_against_brex', { xml: docXml('007-00'), csdbDirs: [csdb] });
+    expect(r.data.unresolvedBrex).toEqual([]);
+    expect(r.data.layers[0]).toMatchObject({
+      issue: '002-00',
+      requestedIssue: '007-00',
+      requestedIssueNotFound: true,
+    });
+    expect(r.data._notes.join(' ')).toContain('names issue 007-00');
+  });
+
+  it('作業中の版の BREX で照合したら、inWork を返す', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 's1000d-brex-mcp-inwork-'));
+    try {
+      writeFileSync(join(dir, `DMC-${BREX}_002-01_EN-US.XML`), brexXml('002-01', false));
+      const r = await call('check_against_brex', { xml: docXml(), csdbDirs: [dir] });
+      expect(r.data.layers[0]).toMatchObject({ issue: '002-01', inWork: true });
+      expect(r.data._notes.join(' ')).toContain('in-work issue');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
