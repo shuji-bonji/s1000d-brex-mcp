@@ -19,6 +19,13 @@ const issueParam = {
     'Only used when "brex" is omitted: the S1000D issue whose default BREX to use, e.g. "7", "4.2" or "4.1" (a patch such as "4.1.A" selects the default BREX of the issue it patches). When omitted too: the default issue the user set (S1000D_DEFAULT_ISSUE, or "defaultIssue" in ~/.config/s1000d-stack/config.json), else "7"; if the default BREX of only one issue is present, that one is used. A default BREX holds the rules of its own issue and its DMC differs by issue, so pass the issue of the data module in question when distributions of several issues are present. _notes says which default BREX was used when it was chosen by issue.',
 } as const;
 
+const brexIssueParam = {
+  type: 'string',
+  pattern: '^[0-9]{1,3}-[0-9]{1,2}$',
+  description:
+    'The issue of the BREX data module itself to use, as issueNumber-inWork, e.g. "004-00" (the form of layers[].issue in a check_against_brex result). Not the S1000D issue: that is "issue". Use it when a BREX is present at several issues: check_against_brex checks against the issue the brexDmRef names, so pass layers[].issue here to read the rules of the issue that was checked. When omitted, the largest issue is used, and _notes lists the issues present if there are several. If the named issue is not found the result is a not-found error (another issue is not used in its place). Applies to "brex" given as a DMC and to the default BREX; with a file path it must match the issue of that file.',
+} as const;
+
 const csdbDirsParam = {
   type: 'array',
   items: { type: 'string' },
@@ -30,12 +37,13 @@ export const tools: ToolDefinition[] = [
   {
     name: 'explain_brex',
     description:
-      'List the rules of a BREX data module in readable form: for each rule, the target (XPath), whether it is forbidden / required / optional, the allowed values with their meanings, severity, and the schema context it applies to. Also returns the BREX header (DMC, parent BREX, commonInfo, counts). Use "kind" and "context" to narrow, "offset"/"limit" to page. The header carries the whole commonInfo text whatever "limit" is; pass includeCommonInfo: false to get its length instead.',
+      'List the rules of a BREX data module in readable form: for each rule, the target (XPath), whether it is forbidden / required / optional, the allowed values with their meanings, severity, and the schema context it applies to. Also returns the BREX header (DMC, issue of the BREX, parent BREX, commonInfo, counts). When the same BREX is present at several issues, the largest is explained unless "brexIssue" names one. Use "kind" and "context" to narrow, "offset"/"limit" to page. The header carries the whole commonInfo text whatever "limit" is; pass includeCommonInfo: false to get its length instead.',
     inputSchema: {
       type: 'object',
       properties: {
         brex: brexParam,
         issue: issueParam,
+        brexIssue: brexIssueParam,
         csdbDirs: csdbDirsParam,
         kind: {
           type: 'string',
@@ -82,6 +90,7 @@ export const tools: ToolDefinition[] = [
       properties: {
         brex: brexParam,
         issue: issueParam,
+        brexIssue: brexIssueParam,
         csdbDirs: csdbDirsParam,
         dmc: { type: 'string', description: 'A DMC whose SNS part should be looked up.' },
         systemCode: {
@@ -104,6 +113,7 @@ export const tools: ToolDefinition[] = [
       properties: {
         brex: brexParam,
         issue: issueParam,
+        brexIssue: brexIssueParam,
         csdbDirs: csdbDirsParam,
         target: {
           type: 'string',
@@ -133,6 +143,7 @@ export const tools: ToolDefinition[] = [
       properties: {
         brex: brexParam,
         issue: issueParam,
+        brexIssue: brexIssueParam,
         csdbDirs: csdbDirsParam,
         context: {
           type: 'string',
@@ -157,7 +168,13 @@ export const tools: ToolDefinition[] = [
         brex: {
           type: 'string',
           description:
-            'A specific BREX (file path or DMC) to check against. With followChain=false it is the only layer; otherwise it is added to the chain.',
+            'A specific BREX (file path or DMC) to check against. With followChain=false it is the only layer; otherwise it is added to the chain. A DMC selects the largest issue of that BREX unless "brexIssue" is given.',
+        },
+        brexIssue: {
+          type: 'string',
+          pattern: '^[0-9]{1,3}-[0-9]{1,2}$',
+          description:
+            'Only with "brex": the issue of that BREX data module to check against, as issueNumber-inWork, e.g. "005-00". Not the S1000D issue. If that issue is not found the result is a not-found error. It does not change which issue is used for the BREX of the brexDmRef chain (those follow the issue the brexDmRef names).',
         },
         followChain: {
           type: 'boolean',

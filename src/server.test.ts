@@ -598,4 +598,97 @@ describe('brexDmRef が指す発行番号（#37）', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  describe('説明する BREX の発行番号を brexIssue で選ぶ（#38）', () => {
+    it('brexIssue を省くと、いちばん大きい発行番号を説明し、ほかの発行番号があることを知らせる', async () => {
+      const r = await call('explain_brex', { brex: BREX, csdbDirs: [csdb] });
+      expect(r.data.brex).toMatchObject({ dmc: BREX, issue: '002-00' });
+      expect(r.data.rules[0].ruleId).toBe('TEST-00001');
+      const notes = r.data._notes.join(' ');
+      expect(notes).toContain('is present at issues 001-00, 002-00');
+      expect(notes).toContain('issue 002-00 was used');
+      expect(notes).toContain('layers[].issue');
+    });
+
+    it('brexIssue を渡すと、その発行番号の BREX を説明する（桁をそろえなくても同じ）', async () => {
+      for (const brexIssue of ['001-00', '1-0']) {
+        const r = await call('explain_brex', { brex: BREX, brexIssue, csdbDirs: [csdb] });
+        expect(r.data.brex).toMatchObject({ dmc: BREX, issue: '001-00' });
+        expect(r.data._notes.join(' ')).not.toContain('is present at issues');
+      }
+      // 001-00 は dmTitle を禁じない（allowedObjectFlag 2）、002-00 は禁じる（0）
+      const flag = async (brexIssue: string) =>
+        (await call('explain_brex', { brex: BREX, brexIssue, csdbDirs: [csdb] })).data.rules[0];
+      expect(JSON.stringify(await flag('001-00'))).not.toEqual(
+        JSON.stringify(await flag('002-00')),
+      );
+    });
+
+    it('指した発行番号の BREX が無ければ not-found。別の発行番号で代用しない', async () => {
+      const r = await call('explain_brex', { brex: BREX, brexIssue: '007-00', csdbDirs: [csdb] });
+      expect(r.isError).toBe(false);
+      expect(r.data.error).toMatchObject({ code: 'not-found', path: '/brexIssue' });
+      expect(r.data.error.detail).toContain('Issues present: 001-00, 002-00');
+      expect(r.data.rules).toBeUndefined();
+    });
+
+    it('lookup_value・lookup_sns・list_notations も brexIssue を受け取り、説明した発行番号を返す', async () => {
+      const args = { brex: BREX, csdbDirs: [csdb] };
+      for (const [name, extra] of [
+        ['lookup_value', { target: 'dmTitle' }],
+        ['lookup_sns', { systemCode: '10' }],
+        ['list_notations', {}],
+      ] as const) {
+        const newest = await call(name, { ...args, ...extra });
+        expect(newest.data.brexIssue).toBe('002-00');
+        expect(newest.data._notes.join(' ')).toContain('is present at issues 001-00, 002-00');
+        const older = await call(name, { ...args, ...extra, brexIssue: '001-00' });
+        expect(older.data).toMatchObject({ brex: BREX, brexIssue: '001-00' });
+        const missing = await call(name, { ...args, ...extra, brexIssue: '007-00' });
+        expect(missing.data.error).toMatchObject({ code: 'not-found', path: '/brexIssue' });
+      }
+    });
+
+    it('ファイルのパスで渡した BREX と brexIssue が食い違えば input-error。形の違う値は拒否される', async () => {
+      const file = join(csdb, `DMC-${BREX}_002-00_EN-US.XML`);
+      const same = await call('explain_brex', { brex: file, brexIssue: '002-00' });
+      expect(same.data.brex.issue).toBe('002-00');
+      const other = await call('explain_brex', { brex: file, brexIssue: '001-00' });
+      expect(other.data.error).toMatchObject({ code: 'input-error', path: '/brexIssue' });
+      // S1000D の版（"4.2"）は brexIssue ではない。スキーマの pattern で弾かれる
+      const bad = await call('explain_brex', { brex: BREX, brexIssue: '4.2', csdbDirs: [csdb] });
+      expect(bad.isError).toBe(true);
+    });
+
+    it('発行番号が 1 つだけの BREX では、注記を足さない', async () => {
+      const r = await call('explain_brex', { brex: projectBrex });
+      expect(r.data._notes.join(' ')).not.toContain('brexIssue');
+      const l = await call('lookup_value', { brex: projectBrex, target: 'securityClassification' });
+      expect(l.data.brexIssue).toBe('001-00');
+    });
+
+    it('check_against_brex の「もっと新しい版がある」の注記が、説明を引くときの brexIssue を示す', async () => {
+      const r = await call('check_against_brex', { xml: docXml('001-00'), csdbDirs: [csdb] });
+      const notes = r.data._notes.join(' ');
+      expect(notes).toContain('"brexIssue": "001-00"');
+      expect(notes).toContain('"brexIssue": "002-00"');
+    });
+
+    it('check_against_brex は、brex で名指しした BREX の発行番号を brexIssue で選べる', async () => {
+      const base = { xml: docXml(), brex: BREX, followChain: false, csdbDirs: [csdb] };
+      const newest = await call('check_against_brex', base);
+      expect(newest.data.layers[0]).toMatchObject({ issue: '002-00', violationCount: 1 });
+      expect(newest.data._notes.join(' ')).toContain('is present at issues 001-00, 002-00');
+      const older = await call('check_against_brex', { ...base, brexIssue: '001-00' });
+      expect(older.data.layers[0]).toMatchObject({ issue: '001-00', violationCount: 0 });
+      const missing = await call('check_against_brex', { ...base, brexIssue: '007-00' });
+      expect(missing.data.error).toMatchObject({ code: 'not-found', path: '/brexIssue' });
+      const alone = await call('check_against_brex', {
+        xml: docXml(),
+        brexIssue: '001-00',
+        csdbDirs: [csdb],
+      });
+      expect(alone.data.error).toMatchObject({ code: 'input-error', path: '/brexIssue' });
+    });
+  });
 });

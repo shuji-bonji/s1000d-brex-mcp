@@ -18,6 +18,7 @@ import {
   type BrexCheckReport,
   type BrexDocument,
   type BrexStructureRule,
+  type IssueInfo,
 } from '@shuji-bonji/s1000d-core';
 import { LIMITS, specDir, specDirHint } from '../config.js';
 import {
@@ -38,6 +39,13 @@ import { ToolInputError } from '../errors.js';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Args = Record<string, any>;
 export type ToolHandler = (args: Args) => Promise<unknown>;
+
+const formatIssue = (i: { issueNumber: string; inWork: string }) => `${i.issueNumber}-${i.inWork}`;
+
+/** 説明した BREX の発行番号（`brexIssue`）。BREX に発行情報が無ければ付けない（shuji-bonji/s1000d-stack#38） */
+function usedBrexIssue(brex: BrexDocument): { brexIssue?: string } {
+  return brex.issueInfo ? { brexIssue: formatIssue(brex.issueInfo) } : {};
+}
 
 /** 注記を `_notes`（配列）にする。ほかの 3 本の MCP と同じ形（F-10）。注記が無ければ空の配列 */
 function notes(...texts: Array<string | undefined>): string[] {
@@ -63,6 +71,22 @@ function issueArg(v: unknown): string | undefined {
       `issue must look like "7", "4.2" or "4.1.A", got ${JSON.stringify(v)}`,
     );
   return v;
+}
+
+/**
+ * ツール引数 `brexIssue`（BREX のデータモジュール自身の発行番号。`"004-00"` の形）。省いたときは undefined。
+ * S1000D の版を渡す `issue` とは別のもの（shuji-bonji/s1000d-stack#38）
+ */
+function brexIssueArg(v: unknown): IssueInfo | undefined {
+  if (v === undefined || v === null || v === '') return undefined;
+  const m = typeof v === 'string' ? /^([0-9]{1,3})-([0-9]{1,2})$/.exec(v.trim()) : null;
+  if (!m)
+    throw new ToolInputError(
+      'input-error',
+      '/brexIssue',
+      `brexIssue must look like "004-00" (issueNumber-inWork of the BREX data module, as in layers[].issue of check_against_brex), got ${JSON.stringify(v)}. The S1000D issue ("7", "4.2") goes in "issue", not here.`,
+    );
+  return { issueNumber: m[1]!.padStart(3, '0'), inWork: m[2]!.padStart(2, '0') };
 }
 
 function str(v: unknown): string | undefined {
@@ -96,6 +120,7 @@ async function explainBrex(args: Args) {
   const located = await locateBrex(str(args.brex), {
     extraDirs: strArray(args.csdbDirs),
     issue: issueArg(args.issue),
+    brexIssue: brexIssueArg(args.brexIssue),
   });
   const brex = located.brex;
   const kind = str(args.kind) ?? 'all';
@@ -161,6 +186,7 @@ async function lookupSnsTool(args: Args) {
   const located = await locateBrex(str(args.brex), {
     extraDirs: strArray(args.csdbDirs),
     issue: issueArg(args.issue),
+    brexIssue: brexIssueArg(args.brexIssue),
   });
   let codes: {
     systemCode: string;
@@ -193,6 +219,7 @@ async function lookupSnsTool(args: Args) {
   const hasSns = located.brex.snsRules.length > 0;
   return {
     brex: formatDmc(located.brex.dmCode),
+    ...usedBrexIssue(located.brex),
     codes,
     found: result !== undefined,
     exact: result?.exact ?? false,
@@ -224,6 +251,7 @@ async function lookupValue(args: Args) {
   const located = await locateBrex(str(args.brex), {
     extraDirs: strArray(args.csdbDirs),
     issue: issueArg(args.issue),
+    brexIssue: brexIssueArg(args.brexIssue),
   });
   const target = str(args.target);
   if (!target) throw new ToolInputError('input-error', '/target', '"target" is required');
@@ -252,6 +280,7 @@ async function lookupValue(args: Args) {
   }
   return {
     brex: formatDmc(located.brex.dmCode),
+    ...usedBrexIssue(located.brex),
     target,
     value,
     matches,
@@ -270,6 +299,7 @@ async function listNotations(args: Args) {
   const located = await locateBrex(str(args.brex), {
     extraDirs: strArray(args.csdbDirs),
     issue: issueArg(args.issue),
+    brexIssue: brexIssueArg(args.brexIssue),
   });
   const brex = located.brex;
   // 連鎖の終端の BREX では、親の BREX を見るよう案内しない（F-14）
@@ -306,6 +336,7 @@ async function listNotations(args: Args) {
     base.length > 0 || baseExcluded.length > 0 || Object.keys(perContext).length > 0;
   return {
     brex: formatDmc(brex.dmCode),
+    ...usedBrexIssue(brex),
     restricts,
     baseSet: base,
     baseExcluded,
@@ -329,8 +360,6 @@ async function listNotations(args: Args) {
   };
 }
 
-const formatIssue = (i: { issueNumber: string; inWork: string }) => `${i.issueNumber}-${i.inWork}`;
-
 /** 層ごとの、BREX の発行番号にかかわる注記（shuji-bonji/s1000d-stack#37） */
 function layerIssueNotes(report: BrexCheckReport): string[] {
   const notes: string[] = [];
@@ -345,7 +374,7 @@ function layerIssueNotes(report: BrexCheckReport): string[] {
       );
     } else if (s.newerIssue) {
       notes.push(
-        `${brex} was checked at issue ${used}${s.requested ? ', the issue named by the brexDmRef' : ''}. A newer issue (${formatIssue(s.newerIssue)}) of this BREX was also found and was NOT used. The result does not show that the document follows the rules of the newer issue. To check against the newer issue on purpose, pass that file as "brex".`,
+        `${brex} was checked at issue ${used}${s.requested ? ', the issue named by the brexDmRef' : ''}. A newer issue (${formatIssue(s.newerIssue)}) of this BREX was also found and was NOT used. The result does not show that the document follows the rules of the newer issue. To check against the newer issue on purpose, pass this BREX as "brex" with "brexIssue": "${formatIssue(s.newerIssue)}". The objectUse of each violation in this layer is the text of issue ${used}; to read the rules of this layer with explain_brex / lookup_value / lookup_sns / list_notations, pass "brexIssue": "${used}" there, because without it those tools use the largest issue.`,
       );
     }
     if (s.inWork) {
@@ -418,8 +447,21 @@ async function checkAgainst(args: Args) {
   const maxPerLayer = int(args.maxViolationsPerLayer, LIMITS.maxViolationsPerLayer, 1, 5000);
   const brexSpec = str(args.brex);
 
+  const brexIssue = brexIssueArg(args.brexIssue);
+  if (brexIssue && !brexSpec)
+    throw new ToolInputError(
+      'input-error',
+      '/brexIssue',
+      '"brexIssue" selects the issue of the BREX given as "brex"; pass "brex" too. The BREX of the brexDmRef chain are chosen by the issue the brexDmRef names.',
+    );
   let extra: BrexDocument[] = [];
-  if (brexSpec) extra = [(await locateBrex(brexSpec, { extraDirs })).brex];
+  let extraNotes: string[] = [];
+  if (brexSpec) {
+    const located = await locateBrex(brexSpec, { extraDirs, brexIssue });
+    extra = [located.brex];
+    // 名指しした BREX が複数の発行番号で置かれていて、brexIssue を省いたときの注記（#38）
+    extraNotes = located.notes;
+  }
 
   let report: BrexCheckReport;
   if (followChain) {
@@ -453,7 +495,7 @@ async function checkAgainst(args: Args) {
       `The BREX chain of this document does not reach an S1000D default BREX (the last BREX refers to itself or to no BREX). The ${report.layers.length} layer(s) checked do not include the rules of the S1000D default BREX; "passed" covers only the layers checked.`,
     );
   }
-  notes.push(...layerIssueNotes(report));
+  notes.push(...layerIssueNotes(report), ...extraNotes);
   return { ...trimReport(report, maxPerLayer, includeManual), _notes: notes };
 }
 

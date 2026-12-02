@@ -42,6 +42,8 @@ S1000D® の BREX（Business Rules Exchange）データモジュールを LLM �
 
 `brexDmRef` に発行番号（`issueInfo`）が書かれていれば、その発行番号の BREX で照合します。`layers[]` の `issue` が照合に使った発行番号、`requestedIssue` が `brexDmRef` の指した発行番号です。指した版が無く別の版で照合したときは `requestedIssueNotFound`、もっと新しい版があるときは `newerIssue`、作業中の版で照合したときは `inWork` が付きます。この 3 つでは `passed` は変わりません。
 
+`explain_brex`・`lookup_sns`・`lookup_value`・`list_notations` は、同じ DMC の BREX が複数の発行番号で置かれているとき、発行番号のいちばん大きいものを説明します。照合に使った発行番号の BREX を説明させるには、`layers[]` の `issue` の値（`"004-00"` の形）を、引数 `brexIssue` に渡してください。指した発行番号の BREX が無ければ `not-found` を返し、別の発行番号では代用しません。`brexIssue` を省いたときは、使った発行番号と、ほかにある発行番号を `_notes` に書きます。`brexIssue` は BREX のデータモジュール自身の発行番号で、S1000D の Issue を渡す `issue` とは別の引数です。
+
 ツールの引数 `csdbDirs` でフォルダーを指定することもできます。引数で渡したときは、そのフォルダーだけを使い、`S1000D_CSDB_DIR` と設定ファイルの `csdbDirs` は使いません（足し合わせません）。既定 BREX は、これまでどおり `S1000D_SPEC_DIR` から探します。存在しないフォルダーは使わず、応答の `_notes` に書きます。BREX は、ファイルのパス、DMC（`DMC-` 接頭辞は任意）、省略（既定 BREX）のどれでも指定できます。
 
 引数を直せば済む誤りは、ツールの失敗（`isError`）ではなく、他の S1000D Stack のサーバーと同じ `error: { code, path, detail }` で返します。`code` は `file-not-found`（ファイルが無い）・`not-found`（DMC で指定した BREX、または既定 BREX が見つからない）・`input-error`（引数の形が違う、必要な引数が無い）のどれかで、`path` は直す引数（`/brex`、`/path` など）です。

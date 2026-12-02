@@ -9,6 +9,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import {
   BrexLocateError,
   baseIssueOfPatch,
+  compareIssueInfo,
   createDirectoryBrexResolver,
   findDefaultBrex as coreFindDefaultBrex,
   findDefaultBrexes,
@@ -17,6 +18,7 @@ import {
   resolveBuildIssue,
   type BrexDocument,
   type BrexResolver,
+  type IssueInfo,
   type LocatedBrex,
 } from '@shuji-bonji/s1000d-core';
 import { ENV, csdbDirs, specDir, stackConfig } from '../config.js';
@@ -32,6 +34,11 @@ export interface LocatorOptions {
   extraDirs?: string[];
   /** ツール引数の issue。`brex` を省いたとき、どの S1000D の版の既定 BREX を使うか */
   issue?: string;
+  /**
+   * ツール引数の brexIssue。BREX のデータモジュール自身の発行番号（`issueInfo`）。S1000D の版（`issue`）とは別のもの。
+   * 渡すと、同じ DMC の BREX のうち、その発行番号のものを使う。無ければ not-found（別の発行番号で代用しない）
+   */
+  brexIssue?: IssueInfo;
 }
 
 const isDir = (d: string) => existsSync(d) && statSync(d).isDirectory();
@@ -157,16 +164,76 @@ function locateDefaultBrex(options: LocatorOptions): LocatedBrexWithNotes | unde
   };
 }
 
+const formatIssueInfo = (i: IssueInfo) => `${i.issueNumber}-${i.inWork}`;
+
+/**
+ * 見つけた BREX を、発行番号（`brexIssue`）で選び直す（shuji-bonji/s1000d-stack#38）。
+ *
+ * `check_against_brex` は `brexDmRef` が指した発行番号の BREX に照合する（#37）。その層のルールを説明するときに、
+ * 同じ発行番号の BREX を引けるようにする。
+ * - `brexIssue` があり、DMC か既定 BREX で探したとき: 同じ DMC の、その発行番号の BREX を使う。無ければ not-found。
+ *   照合の側（#37）は別の発行番号で代用して知らせるが、説明の側は代用しない（指した版と違う版のルールを説明しないため）
+ * - `brexIssue` があり、ファイルのパスで渡したとき: そのファイルの発行番号と違えば input-error
+ * - `brexIssue` が無く、同じ DMC の BREX が複数の発行番号で置かれているとき: 使った発行番号と、ほかにある発行番号を注記する
+ */
+async function selectBrexIssue(
+  located: LocatedBrexWithNotes,
+  options: LocatorOptions,
+): Promise<LocatedBrexWithNotes> {
+  const wanted = options.brexIssue;
+  const dmc = formatDmc(located.brex.dmCode);
+  const own = located.brex.issueInfo;
+  if (located.source === 'file') {
+    if (wanted && (own === undefined || compareIssueInfo(own, wanted) !== 0))
+      throw new ToolInputError(
+        'input-error',
+        '/brexIssue',
+        `"brex" is a file path, and that file is issue ${own ? formatIssueInfo(own) : '(unknown)'} of ${dmc}, not issue ${formatIssueInfo(wanted)}. Omit "brexIssue", or pass the file of issue ${formatIssueInfo(wanted)}, or pass "brex" as the DMC.`,
+      );
+    return located;
+  }
+  const resolver = makeResolver(options);
+  const available: IssueInfo[] = [];
+  for (const i of (await resolver.availableIssues?.(located.brex.dmCode)) ?? []) {
+    if (!available.some((a) => compareIssueInfo(a, i) === 0)) available.push(i);
+  }
+  available.sort(compareIssueInfo);
+  const list = available.map(formatIssueInfo).join(', ');
+  if (wanted) {
+    if (own !== undefined && compareIssueInfo(own, wanted) === 0) return located;
+    const picked = await resolver({ dmCode: located.brex.dmCode, issueInfo: wanted });
+    if (
+      !picked ||
+      picked.issueInfo === undefined ||
+      compareIssueInfo(picked.issueInfo, wanted) !== 0
+    )
+      throw new ToolInputError(
+        'not-found',
+        '/brexIssue',
+        `Issue ${formatIssueInfo(wanted)} of BREX ${dmc} was not found. Issues present: ${list || '(none)'}. Another issue is not used in its place, because its rules can differ. Pass one of the issues present as "brexIssue", or omit it to use the largest. Searched: ${searchDirs(options).join(', ') || '(no folders configured)'}.`,
+      );
+    return { brex: picked, source: located.source, notes: located.notes };
+  }
+  if (available.length > 1 && own !== undefined)
+    return {
+      ...located,
+      notes: [
+        ...located.notes,
+        `brexIssue: BREX ${dmc} is present at issues ${list}. "brexIssue" was omitted, so issue ${formatIssueInfo(own)} was used. If this is about a check_against_brex result, pass the "issue" of that layer (layers[].issue) as "brexIssue"; the rules can differ between issues of a BREX.`,
+      ],
+    };
+  return located;
+}
+
 export async function locateBrex(
   spec: string | undefined,
   options: LocatorOptions = {},
 ): Promise<LocatedBrexWithNotes> {
   try {
-    if (spec === undefined || spec.trim() === '') {
-      const located = locateDefaultBrex(options);
-      if (located) return located;
-    }
-    return { ...(await coreLocateBrex(spec, { dirs: searchDirs(options) })), notes: [] };
+    let located: LocatedBrexWithNotes | undefined;
+    if (spec === undefined || spec.trim() === '') located = locateDefaultBrex(options);
+    located ??= { ...(await coreLocateBrex(spec, { dirs: searchDirs(options) })), notes: [] };
+    return await selectBrexIssue(located, options);
   } catch (e) {
     if (e instanceof BrexLocateError) {
       const code: ToolErrorCode =

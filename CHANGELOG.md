@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.11.0 (2026-12-03)
+
+説明する BREX の発行番号を、引数 `brexIssue` で選べるようにしました（[shuji-bonji/s1000d-stack#38](https://github.com/shuji-bonji/s1000d-stack/issues/38)、D-49）。
+
+0.10.0 から、`check_against_brex` は `brexDmRef` に書かれた発行番号の BREX に照合します。一方、`explain_brex` などは、同じ DMC の BREX のうち発行番号のいちばん大きいものを説明していました。CSDB に `004-00` と `005-00` があり、文書が `004-00` を指しているとき、照合は `004-00`、説明は `005-00` になります。`brexIssue` に `004-00` を渡せば、照合したのと同じ発行番号の BREX を説明します。
+
+> [!NOTE]
+> ここでの「発行番号」は、BREX のデータモジュール自身の `issueInfo`（`004-00` の形）です。S1000D の Issue（`"7"`・`"4.2"`）を渡す引数 `issue` とは別のものです。
+
+> [!IMPORTANT]
+> `brexIssue` を省いたときに説明する BREX は、これまでと同じです（発行番号のいちばん大きいもの）。照合と説明の発行番号をそろえるには、呼ぶ側が `check_against_brex` の `layers[].issue` を `brexIssue` に渡す必要があります。省いたまま、同じ DMC の BREX が複数の発行番号で置かれているときは、`_notes` に、使った発行番号と、ほかにある発行番号を書きます。
+>
+> Issue 4.2 の配布物に Patch 4.2.B を重ねて置いている環境では、既定 BREX（`S1000D-F-04-10-0301-00A-022A-D`）が `001-00` と `002-00` の 2 つあるので、`explain_brex` などの `_notes` に 1 文増えます。説明する BREX は変わりません（`002-00`）。
+
+### 追加
+
+- **引数 `brexIssue`**（`explain_brex`・`lookup_sns`・`lookup_value`・`list_notations`）。`"004-00"` の形で、説明する BREX の発行番号を渡します。`check_against_brex` の `layers[].issue` の値を、そのまま渡せます。桁をそろえなくても同じに扱います（`"4-0"` は `"004-00"` と同じ）。`brex` を DMC で渡したときと、省いたとき（既定 BREX）に使えます。
+- **指した発行番号の BREX が無いときは、`not-found` を返します**（`path` は `/brexIssue`）。`detail` に、置かれている発行番号を書きます。別の発行番号では代用しません。照合の側（`check_against_brex`）は別の発行番号で照合して知らせますが、説明の側で代用すると、指した発行番号と違うルールを説明することになるためです。
+- **`brex` をファイルのパスで渡し、そのファイルの発行番号が `brexIssue` と違うときは、`input-error` を返します。**
+- **説明した BREX の発行番号を、応答に返します。** `lookup_sns`・`lookup_value`・`list_notations` の応答に `brexIssue` が増えます。`explain_brex` は、これまでどおり `brex.issue` に返します。
+- **`check_against_brex` の引数 `brexIssue`。** `brex` で名指しした BREX の発行番号を選びます。`brex` と一緒に渡します。`brexDmRef` の連鎖でたどる層の発行番号は変えません（`brexDmRef` の指した発行番号に従います）。
+
+### 変更
+
+- `check_against_brex` の `_notes` のうち、「照合に使った版より新しい版がある」（`newerIssue`）の文を直しました。その層の違反の `objectUse` が照合に使った発行番号の文であることと、`explain_brex` などで同じ層のルールを読むときに渡す `brexIssue` の値を書きます。新しい版に意図して照合する方法は、「ファイルを `brex` に渡す」から「`brex` と `brexIssue` を渡す」に変えました。
+
+### テスト
+
+- 自作のテストを 8 件足しました（`src/server.test.ts`）。Issue 4.2 の配布物（元の `001-00` と Patch 4.2.B の `002-00`）でも、`brexIssue` で既定 BREX を選べることを確かめました。
+
 ## 0.10.0 (2026-12-02)
 
 既定 BREX を、S1000D の Issue に合わせて扱うようにしました（[shuji-bonji/s1000d-stack#34](https://github.com/shuji-bonji/s1000d-stack/issues/34)、D-47）。依存の `@shuji-bonji/s1000d-core` を `^0.20.0` から `^0.28.0` に上げました。
