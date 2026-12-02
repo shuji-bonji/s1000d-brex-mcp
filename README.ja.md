@@ -16,7 +16,7 @@ S1000D® の BREX（Business Rules Exchange）データモジュールを LLM �
 | `lookup_sns` | DMC またはコードから、システム番号（SNS）が何を指すかを返します |
 | `lookup_value` | 要素・属性の値がプロジェクトで何を意味するか、どの値が許可されているかを返します |
 | `list_notations` | 使ってよい図・マルチメディアの形式を、基本セット（`baseSet`）・基本セットからの除外（`baseExcluded`）・スキーマ別の再定義と除外（`perContext`）に分けて返します。`context` を渡すと、そのスキーマでの扱いを `effectiveFor.mode` で返します（`closed` = `allowed` だけ使える、`open` = `excluded` だけ禁止、`unrestricted` = この BREX は制限しない）。除外だけの BREX は `open` です |
-| `check_against_brex` | データモジュールを BREX に照合し、違反を箇所（XPath と行番号）・実際の値・ルール ID・説明・重大度付きで返します。既定では `brexDmRef` の連鎖（プロジェクト BREX → … → 既定 BREX）をたどり、各層に個別に照合します。パブリケーションモジュール（PM）と comment も照合でき、`pmStatus` / `commentStatus` の `brexDmRef` をたどります |
+| `check_against_brex` | データモジュールを BREX に照合し、違反を箇所（XPath と行番号）・実際の値・ルール ID・説明・重大度付きで返します。既定では `brexDmRef` の連鎖（プロジェクト BREX → … → 既定 BREX）をたどり、各層に個別に照合します。パブリケーションモジュール（PM）・comment・DML・DDN・データ更新ファイル（UPF）・ICN メタデータファイル（IMF）・SCORM コンテンツパッケージも照合でき、それぞれの状態部の `brexDmRef` をたどります |
 
 ## できないこと
 
@@ -41,6 +41,8 @@ S1000D® の BREX（Business Rules Exchange）データモジュールを LLM �
 `check_against_brex` は、文書の Issue と違う Issue の既定 BREX には照合しません（`issueMismatch` を返し、`passed` は `false`）。連鎖が既定 BREX に届かないときは、`defaultBrexReached` が `false` になります。
 
 `brexDmRef` に発行番号（`issueInfo`）が書かれていれば、その発行番号の BREX で照合します。`layers[]` の `issue` が照合に使った発行番号、`requestedIssue` が `brexDmRef` の指した発行番号です。指した版が無く別の版で照合したときは `requestedIssueNotFound`、もっと新しい版があるときは `newerIssue`、作業中の版で照合したときは `inWork` が付きます。この 3 つでは `passed` は変わりません。
+
+文書に `brexDmRef` が無く、`brex` も渡していないときは、どの層にも照合しません。`layers` は空で、`passed` は `false` になります。違反が見つかったのではなく、何にも照合していないためです。このとき `noBrexDmRef` が付きます。`optional` は IMF（XSD が `brexDmRef` の省略を認めています）、`not-in-schema` は Issue 4.0 系のデータモジュール以外の文書（XSD に `brexDmRef` を置く場所がありません）で、どちらも誤りではありません。`missing` は、XSD が `brexDmRef` を求めている文書です。`brexDmRef` の無い IMF を照合するには、`brex` で BREX を名指ししてください。
 
 `explain_brex`・`lookup_sns`・`lookup_value`・`list_notations` は、同じ DMC の BREX が複数の発行番号で置かれているとき、発行番号のいちばん大きいものを説明します。照合に使った発行番号の BREX を説明させるには、`layers[]` の `issue` の値（`"004-00"` の形）を、引数 `brexIssue` に渡してください。指した発行番号の BREX が無ければ `not-found` を返し、別の発行番号では代用しません。`brexIssue` を省いたときは、使った発行番号と、ほかにある発行番号を `_notes` に書きます。`brexIssue` は BREX のデータモジュール自身の発行番号で、S1000D の Issue を渡す `issue` とは別の引数です。
 

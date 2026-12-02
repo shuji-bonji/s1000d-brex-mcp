@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.12.0 (2026-12-03)
+
+`check_against_brex` が、データモジュール・パブリケーションモジュール・コメント以外の文書も、状態部の `brexDmRef` を読んで照合するようになりました（[shuji-bonji/s1000d-stack#39](https://github.com/shuji-bonji/s1000d-stack/issues/39)、D-50）。依存の `@shuji-bonji/s1000d-core` を `^0.29.0` に上げました。
+
+> [!IMPORTANT]
+> 既存の結果が変わります。
+>
+> - **DML・DDN・データ更新ファイル（UPF）・ICN メタデータファイル（IMF）・SCORM コンテンツパッケージで、`brexDmRef` を持つ文書。** これまでは、状態部の `brexDmRef` を読んでおらず、`layers` は空で、`passed` は `true` でした。これからは、データモジュールと同じように連鎖をたどって照合します。
+> - **照合した層が 1 つも無いときの `passed`。** これまでは `true` でした。これからは `false` です。`brexDmRef` が無く、`brex` も渡していない文書が当たります。違反が見つかったのではなく、何にも照合していないためで、`_notes` にそう書きます。
+
+### 追加
+
+- **`noBrexDmRef`**（`check_against_brex` の応答）。文書に `brexDmRef` が無かったときだけ付きます。
+  - `optional`: IMF。XSD は、`imfStatus` の `brexDmRef` を省くことを認めています。誤りではありません。
+  - `not-in-schema`: Issue 4.0 系の、データモジュール以外の文書。XSD に `brexDmRef` を置く場所がありません。誤りではありません。
+  - `missing`: それ以外。XSD は `brexDmRef` を求めています。
+- 照合した層が 1 つも無いとき、`_notes` に「BREX には照合していない」ことと、その理由を書きます。
+
+### 変更
+
+- `brexDmRef` の無い IMF は、既定 BREX に照合しません。どの BREX に従うかはプロジェクトの決定です。照合するには、`brex` で BREX を名指しします。
+- `check_against_brex` の説明文に、受け取れる文書の種類（DML・DDN・UPF・IMF・SCORM コンテンツパッケージ）を足しました。
+
+### テスト
+
+- 自作のテストを 3 件足しました（`src/server.test.ts`）。
+
 ## 0.11.0 (2026-12-03)
 
 説明する BREX の発行番号を、引数 `brexIssue` で選べるようにしました（[shuji-bonji/s1000d-stack#38](https://github.com/shuji-bonji/s1000d-stack/issues/38)、D-49）。

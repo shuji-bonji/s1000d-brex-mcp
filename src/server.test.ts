@@ -692,3 +692,75 @@ describe('brexDmRef が指す発行番号（#37）', () => {
     });
   });
 });
+
+describe('DM・PM・comment 以外の文書と、brexDmRef の無い文書（#39）', () => {
+  const X = 'http://www.s1000d.org/S1000D_7/xml_schema_flat/';
+  const code = `<dmCode modelIdentCode="IMFTEST" systemDiffCode="A" systemCode="00" subSystemCode="0" subSubSystemCode="0" assyCode="00" disassyCode="00" disassyCodeVariant="A" infoCode="022" infoCodeVariant="A" itemLocationCode="D"/>`;
+  const ref = `<brexDmRef><dmRef><dmRefIdent>${code}</dmRefIdent></dmRef></brexDmRef>`;
+  /** 自作の BREX（自分自身を参照する）。icnmetadata.xsd の文脈で imfContent を禁じる */
+  const brexXml = `<?xml version="1.0" encoding="UTF-8"?>
+<dmodule xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="${X}brex.xsd">
+  <identAndStatusSection>
+    <dmAddress><dmIdent>${code}<language languageIsoCode="en" countryIsoCode="US"/><issueInfo issueNumber="001" inWork="00"/></dmIdent>
+      <dmAddressItems><issueDate year="2026" month="12" day="03"/><dmTitle><techName>Test</techName><infoName>Business rules</infoName></dmTitle></dmAddressItems></dmAddress>
+    <dmStatus issueType="new"><security securityClassification="01"/>${ref}</dmStatus>
+  </identAndStatusSection>
+  <content><brex><contextRules rulesContext="${X}icnmetadata.xsd"><structureObjectRuleGroup><structureObjectRule>
+    <brDecisionRef brDecisionIdentNumber="IMF-001"/><objectPath allowedObjectFlag="0">//imfContent</objectPath><objectUse>imf only</objectUse>
+  </structureObjectRule></structureObjectRuleGroup></contextRules></brex></content>
+</dmodule>`;
+  const imf = (withRef: boolean) => `<?xml version="1.0" encoding="UTF-8"?>
+<icnMetadataFile xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="${X}icnmetadata.xsd">
+  <imfIdentAndStatusSection><imfStatus><security securityClassification="01"/>${withRef ? ref : ''}</imfStatus></imfIdentAndStatusSection>
+  <imfContent/>
+</icnMetadataFile>`;
+  const ddn = `<?xml version="1.0" encoding="UTF-8"?>
+<ddn xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="${X}ddn.xsd">
+  <identAndStatusSection><ddnStatus><security securityClassification="01"/></ddnStatus></identAndStatusSection>
+</ddn>`;
+
+  let csdb: string;
+  beforeAll(() => {
+    csdb = mkdtempSync(join(tmpdir(), 's1000d-brex-mcp-imf-'));
+    writeFileSync(join(csdb, 'DMC-IMFTEST-A-00-00-00-00A-022A-D_001-00_EN-US.XML'), brexXml);
+  });
+  afterAll(() => rmSync(csdb, { recursive: true, force: true }));
+
+  it('brexDmRef を持つ IMF は、imfStatus の brexDmRef から連鎖をたどって照合する', async () => {
+    const r = await call('check_against_brex', { xml: imf(true), csdbDirs: [csdb] });
+    expect(r.data.passed).toBe(false);
+    expect(r.data.layers).toHaveLength(1);
+    expect(r.data.layers[0]).toMatchObject({
+      brex: 'IMFTEST-A-00-00-00-00A-022A-D',
+      violationCount: 1,
+    });
+    expect(r.data.layers[0].violations[0].ruleId).toBe('IMF-001');
+    expect(r.data.noBrexDmRef).toBeUndefined();
+    expect(r.data._notes.join(' ')).not.toContain('No BREX layer was checked');
+  });
+
+  it('brexDmRef の無い IMF は照合せず、passed は false。省略が誤りでないことを知らせる', async () => {
+    const r = await call('check_against_brex', { xml: imf(false), csdbDirs: [csdb] });
+    expect(r.data).toMatchObject({ passed: false, layers: [], noBrexDmRef: 'optional' });
+    const notes = r.data._notes.join(' ');
+    expect(notes).toContain('No BREX layer was checked');
+    expect(notes).toContain('lets an IMF omit brexDmRef');
+    expect(notes).toContain('not because a violation was found');
+    // BREX を名指しすれば照合する
+    const named = await call('check_against_brex', {
+      xml: imf(false),
+      brex: 'IMFTEST-A-00-00-00-00A-022A-D',
+      csdbDirs: [csdb],
+    });
+    expect(named.data.layers[0]).toMatchObject({ violationCount: 1 });
+    expect(named.data._notes.join(' ')).not.toContain('No BREX layer was checked');
+  });
+
+  it('brexDmRef が必須の文書で無いときも、照合した層が無ければ passed は false', async () => {
+    const r = await call('check_against_brex', { xml: ddn, csdbDirs: [csdb] });
+    expect(r.data).toMatchObject({ passed: false, layers: [], noBrexDmRef: 'missing' });
+    expect(r.data._notes.join(' ')).toContain(
+      'No BREX layer was checked. The document has no brexDmRef.',
+    );
+  });
+});

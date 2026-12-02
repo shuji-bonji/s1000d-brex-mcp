@@ -401,6 +401,8 @@ function trimReport(report: BrexCheckReport, maxPerLayer: number, includeManual:
     unresolvedBrex: report.unresolved.map((u) => formatDmc(u.dmCode)),
     // 照合した層の中に S1000D の既定 BREX があるか。false のとき、既定 BREX の決まりには照合していない（#34）
     defaultBrexReached: report.defaultBrexReached,
+    // 文書に brexDmRef が無かったときだけ付く。optional（IMF）と not-in-schema（Issue 4.0 系の DM 以外）は誤りではない（#39）
+    ...(report.noBrexDmRef ? { noBrexDmRef: report.noBrexDmRef } : {}),
     // 連鎖の中の既定 BREX の版が文書の版と違い、その層に照合しなかったときだけ付く（#34）
     ...(report.issueMismatch
       ? {
@@ -493,6 +495,18 @@ async function checkAgainst(args: Args) {
   ) {
     notes.push(
       `The BREX chain of this document does not reach an S1000D default BREX (the last BREX refers to itself or to no BREX). The ${report.layers.length} layer(s) checked do not include the rules of the S1000D default BREX; "passed" covers only the layers checked.`,
+    );
+  }
+  // 照合した層が 1 つも無いとき。passed は false だが、違反が見つかったのではない（#39）
+  if (report.layers.length === 0 && report.unresolved.length === 0 && !report.issueMismatch) {
+    const why =
+      report.noBrexDmRef === 'optional'
+        ? "The document is an ICN metadata file (IMF) with no brexDmRef. The XML schema lets an IMF omit brexDmRef, so its absence is not an error; which BREX such an IMF follows is the project's decision."
+        : report.noBrexDmRef === 'not-in-schema'
+          ? 'The document has no brexDmRef. In S1000D Issue 4.0, only data modules have a brexDmRef; the XML schema of this document type has no place for one, so its absence is not an error.'
+          : 'The document has no brexDmRef.';
+    notes.push(
+      `No BREX layer was checked. ${why} "passed" is false because nothing was checked, not because a violation was found. To check the document against a BREX on purpose, pass that BREX as "brex".`,
     );
   }
   notes.push(...layerIssueNotes(report), ...extraNotes);
