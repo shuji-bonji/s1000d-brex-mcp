@@ -7,7 +7,11 @@ import {
   checkAgainstBrexLayers,
   contextApplies,
   formatCommentCode,
+  formatDdnCode,
   formatDmc,
+  formatDmlCode,
+  formatScormContentPackageCode,
+  formatUpdateCode,
   sameDmc,
   formatPmc,
   isIssueString,
@@ -395,6 +399,16 @@ function trimReport(report: BrexCheckReport, maxPerLayer: number, includeManual:
       commentCode: report.target.commentCode
         ? formatCommentCode(report.target.commentCode)
         : undefined,
+      // DM・PM・comment 以外の文書の識別。文書に書かれたコードを文字列にして返す（#41）
+      dmlCode: report.target.dmlCode ? formatDmlCode(report.target.dmlCode) : undefined,
+      ddnCode: report.target.ddnCode ? formatDdnCode(report.target.ddnCode) : undefined,
+      updateCode: report.target.updateCode ? formatUpdateCode(report.target.updateCode) : undefined,
+      imfCode: report.target.imfCode,
+      scormContentPackageCode: report.target.scormContentPackageCode
+        ? formatScormContentPackageCode(report.target.scormContentPackageCode)
+        : undefined,
+      // 対象の発行番号（issueNumber-inWork）。DDN と comment の識別には issueInfo が無い
+      issue: report.target.issueInfo ? formatIssue(report.target.issueInfo) : undefined,
       schema: report.target.schemaName,
       schemaLocation: report.target.schemaLocation,
     },

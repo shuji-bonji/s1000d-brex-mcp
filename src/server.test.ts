@@ -764,3 +764,83 @@ describe('DM・PM・comment 以外の文書と、brexDmRef の無い文書（#39
     );
   });
 });
+
+describe('target に、照合した文書の識別が入る（#41）', () => {
+  const X = 'http://www.s1000d.org/S1000D_7/xml_schema_flat/';
+  const issue = '<issueInfo issueNumber="003" inWork="01"/>';
+  const doc = (root: string, xsd: string, section: string, address: string) =>
+    `<?xml version="1.0" encoding="UTF-8"?>
+<${root} xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="${X}${xsd}.xsd">
+  <${section}>${address}</${section}>
+</${root}>`;
+  const imf = (code: string) =>
+    doc(
+      'icnMetadataFile',
+      'icnmetadata',
+      'imfIdentAndStatusSection',
+      `<imfAddress><imfIdent>${code}${issue}</imfIdent></imfAddress><imfStatus/>`,
+    );
+  const DOCS: Record<string, string> = {
+    dml: doc(
+      'dml',
+      'dml',
+      'identAndStatusSection',
+      `<dmlAddress><dmlIdent><dmlCode modelIdentCode="S1000DBIKE" senderIdent="B6865" dmlType="s" yearOfDataIssue="2026" seqNumber="00001"/>${issue}</dmlIdent></dmlAddress><dmlStatus/>`,
+    ),
+    ddn: doc(
+      'ddn',
+      'ddn',
+      'identAndStatusSection',
+      '<ddnAddress><ddnIdent><ddnCode modelIdentCode="S1000DBIKE" senderIdent="B6865" receiverIdent="U8025" yearOfDataIssue="2026" seqNumber="00001"/></ddnIdent></ddnAddress><ddnStatus/>',
+    ),
+    upf: doc(
+      'dataUpdateFile',
+      'update',
+      'updateIdentAndStatusSection',
+      `<updateAddress><updateIdent><updateCode objectIdentCode="UPF" modelIdentCode="S1000DLIGHTING" systemDiffCode="AAA" systemCode="D00" subSystemCode="0" subSubSystemCode="0" assyCode="00" disassyCode="00" disassyCodeVariant="AA" infoCode="00G" infoCodeVariant="A" itemLocationCode="D"/><language languageIsoCode="en" countryIsoCode="US"/>${issue}</updateIdent></updateAddress><updateStatus/>`,
+    ),
+    imf: imf('<imfCode imfIdentIcn="C0419-S1000D0360-001-01"/>'),
+    scorm: doc(
+      'scormContentPackage',
+      'scormcontentpackage',
+      'identAndStatusSection',
+      `<scormContentPackageAddress><scormContentPackageIdent><scormContentPackageCode modelIdentCode="S1000DBIKE" scormContentPackageIssuer="06RT9" scormContentPackageNumber="00001" scormContentPackageVolume="00"/><language languageIsoCode="en" countryIsoCode="US"/>${issue}</scormContentPackageIdent></scormContentPackageAddress><scormContentPackageStatus/>`,
+    ),
+  };
+  // 連鎖はたどれなくてよい（brexDmRef が無い）。target だけを見る
+  const target = async (xml: string) =>
+    (await call('check_against_brex', { xml, csdbDirs: [] })).data.target;
+
+  it('DML・DDN・UPF・IMF・SCORM コンテンツパッケージのコードを、種類ごとの欄に文字列で返す', async () => {
+    expect(await target(DOCS.dml!)).toEqual({
+      dmlCode: 'S1000DBIKE-B6865-S-2026-00001',
+      issue: '003-01',
+      schema: 'dml',
+      schemaLocation: `${X}dml.xsd`,
+    });
+    expect(await target(DOCS.upf!)).toMatchObject({
+      updateCode: 'UPF-S1000DLIGHTING-AAA-D00-00-00-00AA-00GA-D',
+      issue: '003-01',
+    });
+    expect(await target(DOCS.imf!)).toMatchObject({
+      imfCode: 'C0419-S1000D0360-001-01',
+      issue: '003-01',
+    });
+    expect(await target(DOCS.scorm!)).toMatchObject({
+      scormContentPackageCode: 'S1000DBIKE-06RT9-00001-00',
+      issue: '003-01',
+    });
+  });
+
+  it('DDN は識別に issueInfo が無いので、issue を付けない', async () => {
+    const t = await target(DOCS.ddn!);
+    expect(t.ddnCode).toBe('S1000DBIKE-B6865-U8025-2026-00001');
+    expect('issue' in t).toBe(false);
+  });
+
+  it('コードを読めない文書では、コードの欄を付けない', async () => {
+    const t = await target(imf('<imfCode/>'));
+    expect('imfCode' in t).toBe(false);
+    expect(t).toMatchObject({ issue: '003-01', schema: 'icnmetadata' });
+  });
+});

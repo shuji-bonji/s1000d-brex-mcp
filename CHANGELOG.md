@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.13.0 (2026-12-04)
+
+`check_against_brex` の `target` に、照合した文書の識別がすべての種類で入るようになりました（[shuji-bonji/s1000d-stack#41](https://github.com/shuji-bonji/s1000d-stack/issues/41)、D-51）。依存の `@shuji-bonji/s1000d-core` を `^0.30.0` に上げました。
+
+これまで、DML・DDN・データ更新ファイル（UPF）・ICN メタデータファイル（IMF）・SCORM コンテンツパッケージの `target` は、`schema` と `schemaLocation` だけでした。XML を文字列で渡すと、どの文書の結果かを応答から読み取れませんでした。
+
+欄が増えるだけで、いまある欄の値は変わりません。
+
+- `target` に、文書の種類ごとのコードを文字列で返します。
+  - `dmlCode`（例: `S1000DBIKE-B6865-S-2026-00001`）
+  - `ddnCode`（例: `S1000DBIKE-B6865-B6865-2026-00001`）
+  - `updateCode`（例: `UPF-S1000DLIGHTING-AAA-D00-00-00-00AA-00GA-D`。先頭は `updateCode/@objectIdentCode` の値です）
+  - `imfCode`（例: `C0419-S1000D0360-001-01`。`imfCode/@imfIdentIcn` に書かれた値のままです）
+  - `scormContentPackageCode`（例: `S1000DBIKE-06RT9-00001-00`）
+- `target` に `issue` を足しました。照合した文書の発行番号（`issueNumber`-`inWork`）です。データモジュールとパブリケーションモジュールでも入ります。DDN と comment は、識別に `issueInfo` が無いので入りません。
+- コードは、ファイル名ではなく、文書の識別の要素から読みます。コードの要素が無い、または属性が欠けている文書では、その欄を付けません。
+- `followChain: false` のときの `target` に、`pmc` と `commentCode` も入るようになりました（これまでは `dmc` だけでした）。
+
+### テスト
+
+- 自作のテストを 3 件足しました（`src/server.test.ts`）。
+
 ## 0.12.0 (2026-12-03)
 
 `check_against_brex` が、データモジュール・パブリケーションモジュール・コメント以外の文書も、状態部の `brexDmRef` を読んで照合するようになりました（[shuji-bonji/s1000d-stack#39](https://github.com/shuji-bonji/s1000d-stack/issues/39)、D-50）。依存の `@shuji-bonji/s1000d-core` を `^0.29.0` に上げました。
