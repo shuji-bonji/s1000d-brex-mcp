@@ -35,6 +35,8 @@ An MCP server that lets an LLM read S1000D® BREX (Business Rules Exchange) data
 | `S1000D_SPEC_DIR` | The folder where the S1000D distribution you obtained is extracted. The default BREX (`DMC-S1000D-*-04-10-0301-00A-022A-D_*.XML`) is searched for under it. Extract the inner zip files as well |
 | `S1000D_CSDB_DIR` | The folder that holds the project's data modules. Several folders can be given, separated by `:` (`;` on Windows). A BREX given by DMC, and the layers of the chain, are searched for here |
 | `S1000D_DEFAULT_ISSUE` | The default S1000D issue (written like `"4.2"`). It decides which issue's default BREX is used when both `brex` and `issue` are omitted. In the config file it is `defaultIssue`. Without it, Issue 7 |
+| `S1000D_ALLOWED_DIRS` | Folders that paths given in tool arguments (`path`, `csdbDirs` and so on) may read and write. Several folders can be given, separated by `:` (`;` on Windows). When set, a path whose real location (symbolic links resolved) is not inside one of them is neither read nor written, and the tool returns `outside-allowed-dirs`. When not set, paths are not restricted (a line on standard error says so at startup). It can also be set with `allowedDirs` in the config file. `S1000D_CSDB_DIR` and `S1000D_SPEC_DIR` written in the environment or the config file are not checked |
+| `S1000D_HTTP_TOKEN` | The token required when started with `--http` (at least 16 characters). When set, requests to the MCP endpoint must carry `Authorization: Bearer <token>`. It is required when `--host` is not a loopback address |
 
 The default BREX is the data module that holds the rules of one issue of the specification, and its DMC differs by issue (`S1000D-J-04-10-0301-00A-022A-D` for Issue 7, `S1000D-F-…` for Issue 4.2). When distributions of several issues sit side by side under `S1000D_SPEC_DIR`, pass the issue of the data module in question in the `issue` argument of `explain_brex`, `lookup_sns`, `lookup_value` and `list_notations`. When both `brex` and `issue` are omitted, the default BREX of the configured issue is used, or of Issue 7 when nothing is configured. When the default BREX of only one issue is present, that one is used. `_notes` says which default BREX was used.
 
@@ -98,6 +100,8 @@ npx -y @shuji-bonji/s1000d-brex-mcp --http --port 3100 --path /brex
 | `--allowed-origin` | (see below) | Host names allowed in the `Origin` header |
 
 When `--host` is a loopback address (`127.0.0.1` / `::1` / `localhost`), `Host` and `Origin` are limited to localhost names (DNS rebinding protection). When bound to any other address they are not checked, so put the server behind the product's reverse proxy or authentication. Authentication, authorization and multi-tenancy are not part of this server. Environment variables and the config file work the same as with stdio.
+
+When `--host` is not a loopback address (for example `0.0.0.0`), the environment variable `S1000D_HTTP_TOKEN` is required; without it the server does not start. When the token is set, requests to `/mcp` must carry `Authorization: Bearer <token>` whatever the address, and get 401 otherwise (`/healthz` answers without authentication, with the name and version only).
 
 ## Check rules
 

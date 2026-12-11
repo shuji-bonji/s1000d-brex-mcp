@@ -7,6 +7,8 @@
  */
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import {
+  assertPathAllowed,
+  resolveAllowedDirs,
   BrexLocateError,
   baseIssueOfPatch,
   compareIssueInfo,
@@ -48,9 +50,13 @@ const isDir = (d: string) => existsSync(d) && statSync(d).isDirectory();
  * 設定（S1000D_CSDB_DIR・設定ファイルの csdbDirs）は使わない。渡さないときは設定を使う
  */
 function requestedCsdbDirs(options: LocatorOptions): string[] {
-  return options.extraDirs !== undefined && options.extraDirs.length > 0
-    ? options.extraDirs
-    : csdbDirs();
+  if (options.extraDirs !== undefined && options.extraDirs.length > 0) {
+    // ツールの引数で渡したフォルダーは、許可したフォルダー（S1000D_ALLOWED_DIRS）の中に限る。設定の CSDB は確かめない
+    const allowed = resolveAllowedDirs();
+    options.extraDirs.forEach((d, i) => assertPathAllowed(d, `csdbDirs/${i}`, allowed));
+    return options.extraDirs;
+  }
+  return csdbDirs();
 }
 
 /** 検索対象のフォルダー（ツール引数の csdbDirs があればそれ、無ければ設定の CSDB。最後に配布物） */
@@ -229,6 +235,12 @@ export async function locateBrex(
   spec: string | undefined,
   options: LocatorOptions = {},
 ): Promise<LocatedBrexWithNotes> {
+  // brex がファイルのパスのとき（core の locateBrex と同じ判定: .xml で終わるか、そのパスが存在する）は、
+  // 許可したフォルダー（S1000D_ALLOWED_DIRS）の中に限る。DMC で渡したときは CSDB から探すので確かめない
+  if (spec !== undefined && spec.trim() !== '') {
+    const trimmed = spec.trim();
+    if (/\.xml$/i.test(trimmed) || existsSync(trimmed)) assertPathAllowed(trimmed, 'brex');
+  }
   try {
     let located: LocatedBrexWithNotes | undefined;
     if (spec === undefined || spec.trim() === '') located = locateDefaultBrex(options);
@@ -253,6 +265,9 @@ export function loadDataModuleXml(
   input: { path?: string; xml?: string },
   maxBytes: number,
 ): string {
+  // path は、許可したフォルダー（S1000D_ALLOWED_DIRS）の外なら、有無も確かめずに断る。xml と一緒に渡されたときも
+  // 確かめる（writer は path へ書き戻すため）
+  if (input.path !== undefined && input.path.trim() !== '') assertPathAllowed(input.path, 'path');
   if (input.xml !== undefined && input.xml.trim() !== '') {
     if (Buffer.byteLength(input.xml, 'utf8') > maxBytes)
       throw new ToolInputError('input-error', '/xml', `Inline XML exceeds ${maxBytes} bytes`);

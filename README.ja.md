@@ -35,6 +35,8 @@ S1000D® の BREX（Business Rules Exchange）データモジュールを LLM �
 | `S1000D_SPEC_DIR` | 利用者が入手した S1000D の配布物を展開したフォルダー。既定 BREX（`DMC-S1000D-*-04-10-0301-00A-022A-D_*.XML`）をこの下から探します。内側の zip も展開しておいてください |
 | `S1000D_CSDB_DIR` | プロジェクトのデータモジュールが置かれたフォルダー。`:`（Windows は `;`）区切りで複数指定できます。BREX を DMC で指定したときや、連鎖をたどるときにここから探します |
 | `S1000D_DEFAULT_ISSUE` | 既定の S1000D の Issue（`"4.2"` のように書きます）。`brex` と `issue` を省いたときに、どの Issue の既定 BREX を使うかを決めます。設定ファイルでは `defaultIssue` です。無ければ Issue 7 |
+| `S1000D_ALLOWED_DIRS` | ツールの引数で渡したパス（`path`・`csdbDirs` など）を読み書きしてよいフォルダー。`:`（Windows は `;`）区切りで複数指定できます。設定したときは、シンボリックリンクを解いた実際のパスがこの中に無ければ、読まず・書かずに `outside-allowed-dirs` を返します。設定しないときは制限しません（起動時の標準エラーに 1 行で知らせます）。設定ファイルの `allowedDirs` でも決められます。環境変数・設定ファイルに書いた `S1000D_CSDB_DIR`・`S1000D_SPEC_DIR` は確かめません |
+| `S1000D_HTTP_TOKEN` | `--http` で起動したときに求めるトークン（16 文字以上）。設定すると、MCP のエンドポイントへの要求に `Authorization: Bearer <トークン>` を求めます。`--host` をループバック以外にするときは必須です |
 
 既定 BREX は、その Issue の仕様書の決まりを書いたデータモジュールで、Issue ごとに DMC が違います（Issue 7 は `S1000D-J-04-10-0301-00A-022A-D`、Issue 4.2 は `S1000D-F-…`）。Issue の違う配布物を `S1000D_SPEC_DIR` の下に並べて置いているときは、`explain_brex`・`lookup_sns`・`lookup_value`・`list_notations` の引数 `issue` で、調べたいデータモジュールの Issue を渡してください。`brex` も `issue` も省くと、設定の Issue、設定も無ければ Issue 7 の既定 BREX を使います。既定 BREX が 1 つの Issue のものだけなら、それを使います。どの既定 BREX を使ったかは、`_notes` に書きます。
 
@@ -98,6 +100,8 @@ npx -y @shuji-bonji/s1000d-brex-mcp --http --port 3100 --path /brex
 | `--allowed-origin` | （下記） | `Origin` ヘッダーに許すホスト名 |
 
 `--host` が loopback（`127.0.0.1` / `::1` / `localhost`）のときは、`Host` と `Origin` を localhost 系に限ります（DNS rebinding 対策）。それ以外のアドレスに束縛したときは検査しないので、製品側のリバースプロキシや認証の後ろに置いてください。認証・権限・マルチテナントはこのサーバーでは持ちません。環境変数と設定ファイルの扱いは stdio と同じです。
+
+`--host` をループバック以外（`0.0.0.0` など）にするときは、環境変数 `S1000D_HTTP_TOKEN` が必須です。無ければ起動しません。トークンを設定すると、束縛するアドレスによらず、`/mcp` への要求に `Authorization: Bearer <トークン>` を求め、一致しなければ 401 を返します（`/healthz` は認証なしで名前と版だけを返します）。
 
 ## 照合の規則
 
