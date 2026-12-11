@@ -96,9 +96,6 @@ function brexIssueArg(v: unknown): IssueInfo | undefined {
 function str(v: unknown): string | undefined {
   return typeof v === 'string' && v.trim() !== '' ? v.trim() : undefined;
 }
-function strArray(v: unknown): string[] | undefined {
-  return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : undefined;
-}
 function int(v: unknown, def: number, min: number, max: number): number {
   const n = typeof v === 'number' && Number.isFinite(v) ? Math.floor(v) : def;
   return Math.min(max, Math.max(min, n));
@@ -122,7 +119,6 @@ function ruleAppliesToContext(
 
 async function explainBrex(args: Args) {
   const located = await locateBrex(str(args.brex), {
-    extraDirs: strArray(args.csdbDirs),
     issue: issueArg(args.issue),
     brexIssue: brexIssueArg(args.brexIssue),
   });
@@ -188,7 +184,6 @@ async function explainBrex(args: Args) {
 
 async function lookupSnsTool(args: Args) {
   const located = await locateBrex(str(args.brex), {
-    extraDirs: strArray(args.csdbDirs),
     issue: issueArg(args.issue),
     brexIssue: brexIssueArg(args.brexIssue),
   });
@@ -253,7 +248,6 @@ function targetMatches(rule: BrexStructureRule, target: string): boolean {
 
 async function lookupValue(args: Args) {
   const located = await locateBrex(str(args.brex), {
-    extraDirs: strArray(args.csdbDirs),
     issue: issueArg(args.issue),
     brexIssue: brexIssueArg(args.brexIssue),
   });
@@ -301,7 +295,6 @@ async function lookupValue(args: Args) {
 
 async function listNotations(args: Args) {
   const located = await locateBrex(str(args.brex), {
-    extraDirs: strArray(args.csdbDirs),
     issue: issueArg(args.issue),
     brexIssue: brexIssueArg(args.brexIssue),
   });
@@ -457,7 +450,6 @@ async function checkAgainst(args: Args) {
     { path: str(args.path), xml: str(args.xml) },
     LIMITS.maxInlineXmlBytes,
   );
-  const extraDirs = strArray(args.csdbDirs);
   const followChain = args.followChain !== false;
   const includeManual = args.includeManualChecks !== false;
   const maxPerLayer = int(args.maxViolationsPerLayer, LIMITS.maxViolationsPerLayer, 1, 5000);
@@ -473,7 +465,7 @@ async function checkAgainst(args: Args) {
   let extra: BrexDocument[] = [];
   let extraNotes: string[] = [];
   if (brexSpec) {
-    const located = await locateBrex(brexSpec, { extraDirs, brexIssue });
+    const located = await locateBrex(brexSpec, { brexIssue });
     extra = [located.brex];
     // 名指しした BREX が複数の発行番号で置かれていて、brexIssue を省いたときの注記（#38）
     extraNotes = located.notes;
@@ -481,7 +473,7 @@ async function checkAgainst(args: Args) {
 
   let report: BrexCheckReport;
   if (followChain) {
-    report = await checkAgainstBrexChain(xml, makeResolver({ extraDirs }), { extraLayers: extra });
+    report = await checkAgainstBrexChain(xml, makeResolver(), { extraLayers: extra });
   } else {
     if (extra.length === 0)
       throw new ToolInputError('input-error', '/brex', 'followChain=false requires "brex"');
@@ -493,7 +485,7 @@ async function checkAgainst(args: Args) {
   ];
   if (report.unresolved.length > 0) {
     notes.push(
-      `Some BREX in the chain were not found (${report.unresolved.map((u) => formatDmc(u.dmCode)).join(', ')}). Searched: ${searchDirs({ extraDirs }).join(', ') || '(none)'}. ${specDir() ? '' : `S1000D_SPEC_DIR is not set, so the S1000D default BREX cannot be found. ${specDirHint()}`}`,
+      `Some BREX in the chain were not found (${report.unresolved.map((u) => formatDmc(u.dmCode)).join(', ')}). Searched: ${searchDirs().join(', ') || '(none)'}. ${specDir() ? '' : `S1000D_SPEC_DIR is not set, so the S1000D default BREX cannot be found. ${specDirHint()}`}`,
     );
   }
   if (report.issueMismatch) {

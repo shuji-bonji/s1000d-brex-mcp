@@ -35,7 +35,7 @@ An MCP server that lets an LLM read S1000D® BREX (Business Rules Exchange) data
 | `S1000D_SPEC_DIR` | The folder where the S1000D distribution you obtained is extracted. The default BREX (`DMC-S1000D-*-04-10-0301-00A-022A-D_*.XML`) is searched for under it. Extract the inner zip files as well |
 | `S1000D_CSDB_DIR` | The folder that holds the project's data modules. Several folders can be given, separated by `:` (`;` on Windows). A BREX given by DMC, and the layers of the chain, are searched for here |
 | `S1000D_DEFAULT_ISSUE` | The default S1000D issue (written like `"4.2"`). It decides which issue's default BREX is used when both `brex` and `issue` are omitted. In the config file it is `defaultIssue`. Without it, Issue 7 |
-| `S1000D_ALLOWED_DIRS` | Folders that paths given in tool arguments (`path`, `csdbDirs` and so on) may read and write. Several folders can be given, separated by `:` (`;` on Windows). When set, a path whose real location (symbolic links resolved) is not inside one of them is neither read nor written, and the tool returns `outside-allowed-dirs`. When not set, paths are not restricted (a line on standard error says so at startup). It can also be set with `allowedDirs` in the config file. `S1000D_CSDB_DIR` and `S1000D_SPEC_DIR` written in the environment or the config file are not checked |
+| `S1000D_INPUT_DIRS` | Input folders: folders outside the CSDB whose files tools may read (`path` and `brex` given as a file path). Read only. Several folders can be given, separated by `:` (`;` on Windows). It can also be set with `inputDirs` in the config file |
 | `S1000D_HTTP_TOKEN` | The token required when started with `--http` (at least 16 characters). When set, requests to the MCP endpoint must carry `Authorization: Bearer <token>`. It is required when `--host` is not a loopback address |
 
 The default BREX is the data module that holds the rules of one issue of the specification, and its DMC differs by issue (`S1000D-J-04-10-0301-00A-022A-D` for Issue 7, `S1000D-F-…` for Issue 4.2). When distributions of several issues sit side by side under `S1000D_SPEC_DIR`, pass the issue of the data module in question in the `issue` argument of `explain_brex`, `lookup_sns`, `lookup_value` and `list_notations`. When both `brex` and `issue` are omitted, the default BREX of the configured issue is used, or of Issue 7 when nothing is configured. When the default BREX of only one issue is present, that one is used. `_notes` says which default BREX was used.
@@ -48,7 +48,7 @@ When a document has no `brexDmRef` and `brex` is not given, no layer is checked.
 
 When the same BREX is present at several issues, `explain_brex`, `lookup_sns`, `lookup_value` and `list_notations` use the largest issue. To read the rules of the issue that a document was checked against, pass the `issue` value of that layer in `layers[]` (for example `"004-00"`) in the `brexIssue` argument. If the named issue is not found, the result is `not-found`; another issue is not used in its place. When `brexIssue` is omitted, `_notes` gives the issue that was used and the other issues present. `brexIssue` is the issue of the BREX data module itself. It is a different argument from `issue`, which takes the S1000D issue.
 
-Folders can also be given with the tool argument `csdbDirs`. When the argument is given, only those folders are used; `S1000D_CSDB_DIR` and `csdbDirs` in the config file are not used (they are not added together). The default BREX is still looked up under `S1000D_SPEC_DIR`. Folders that do not exist are skipped and listed in `_notes` of the response. A BREX can be given as a file path, as a DMC (the `DMC-` prefix is optional), or omitted (the default BREX).
+There is no tool argument for folders: the CSDB and the input folders are set only here (or in the config file). Since 0.15.0, passing `csdbDirs` returns `argument-removed`. Path arguments (`path` and `brex` given as a file path) take an absolute path or a path relative to an input folder or the CSDB (for example `dm/DMC-….XML`), and must be inside one of them. When neither is set, every call that takes a path is refused with `locations-not-set`, and the server says so at startup and at the top of its instructions; calls that pass the document as `xml` still work. CSDB folders that do not exist are skipped and listed in `_notes` of the response. There is no tool that lists or searches the input folders: the LLM uses paths the user gives, or that a manual names.
 
 A mistake that the caller can fix by changing an argument is returned not as a tool failure (`isError`) but as `error: { code, path, detail }`, the same shape as the other S1000D Stack servers. `code` is one of `file-not-found` (no such file), `not-found` (the BREX given by DMC, or the default BREX, was not found) and `input-error` (an argument is malformed or missing), and `path` names the argument to fix (`/brex`, `/path` and so on).
 
@@ -65,25 +65,29 @@ If `S1000D_SPEC_DIR` / `S1000D_CSDB_DIR` are not set, the server reads the confi
 
 Environment variables take precedence when they are set. Paths that start with `~/` are accepted. The config file is read again on every call, so the server does not need to be restarted after you edit it.
 
-#### Folders the server may read and write (`allowedDirs`)
+#### Where the server reads and writes (`csdbDirs`, `inputDirs`)
 
-You can restrict the paths given in tool arguments (`path`, `csdbDirs` and so on) to folders you choose. This keeps the server from reading or writing unrelated files when the LLM follows instructions found in a document it has read. When the server is installed as a plugin, write them in the config file (the environment variable is `S1000D_ALLOWED_DIRS`).
+Each location is set for one purpose, at startup or in the config file, never in a tool argument.
 
 ```json
 {
   "specDir": "/path/to/s1000d/issue-7",
   "csdbDirs": ["/path/to/project/csdb"],
-  "allowedDirs": ["/path/to/project"]
+  "inputDirs": ["/path/to/project/input"]
 }
 ```
 
-- When it is not written, paths are not restricted. The server says so in one line on standard error at startup.
-- When it is written, an argument whose real location (symbolic links resolved) is not inside one of the folders is neither read nor written, and the tool returns `outside-allowed-dirs`. The server does not tell whether the file exists.
-- Include the CSDB folders and the folders where you read and write data modules. The example above lists the project folder that contains the CSDB.
-- `specDir` and `csdbDirs` written in the config file or the environment are not checked. `csdbDirs` given as a tool argument is checked.
-- `brex` is checked when it is a file path (not when it is a DMC).
-- Entries that do not exist and relative paths are not used (in the config file, paths starting with `~/` and paths relative to the folder of the config file are accepted). When no entry is usable, every path argument is refused.
-- The config file is read again on every call, so the server does not need to be restarted after you add the setting.
+| Location | Environment variable | Config file | Use |
+|---|---|---|---|
+| CSDB | `S1000D_CSDB_DIR` | `csdbDirs` | Read and write. The first folder is where writer writes |
+| Input folders | `S1000D_INPUT_DIRS` | `inputDirs` | Read only. Drafts, manuals, assets and copies of data modules kept outside the CSDB |
+| Report folder | `S1000D_REPORT_DIR` | `reportDir` | Reports of s1000d-verify-mcp `verify_csdb` (`reportFile` is a file name inside it; subfolders are created) |
+
+- A path argument is compared by its real location (symbolic links resolved). A path outside the CSDB and the input folders is neither read nor written (`outside-locations`), and the server does not tell whether the file exists. A sibling folder that only shares the beginning of the name is outside.
+- A relative path is resolved against the input folders, then the CSDB. When it is found in more than one, the call is refused with `ambiguous-path` and the `candidates`; pass an absolute path.
+- When neither the CSDB nor an input folder is set, every call that takes a path is refused (`locations-not-set`). This replaces the old behaviour, where paths were not restricted unless `allowedDirs` was written.
+- `S1000D_ALLOWED_DIRS` and `allowedDirs` are no longer read. When one is still set, the server says so at startup and in its instructions; remove it and set the locations above.
+- Relative paths in the config file are resolved against the folder of the config file. The config file is read again on every call; restart the client to see the startup notice again.
 
 ### Example configuration for Claude Desktop / Claude Code
 

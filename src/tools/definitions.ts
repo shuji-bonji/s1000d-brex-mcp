@@ -9,7 +9,7 @@ export type ToolDefinition = Omit<Tool, 'inputSchema'> & { inputSchema: JsonSche
 const brexParam = {
   type: 'string',
   description:
-    'Which BREX to use: a file path to a BREX data module (.xml), or a DMC (e.g. "KENBAIKI-A-00-00-00-00A-022A-D", "DMC-" prefix optional) searched in csdbDirs / S1000D_CSDB_DIR / S1000D_SPEC_DIR. Omit to use the S1000D default BREX found under S1000D_SPEC_DIR (of the issue given by "issue", where the tool has it).',
+    'Which BREX to use: a file path to a BREX data module (.xml; absolute, or relative to an input folder S1000D_INPUT_DIRS or the CSDB; it must be inside one of them), or a DMC (e.g. "KENBAIKI-A-00-00-00-00A-022A-D", "DMC-" prefix optional) searched in the CSDB (S1000D_CSDB_DIR) and S1000D_SPEC_DIR. Omit to use the S1000D default BREX found under S1000D_SPEC_DIR (of the issue given by "issue", where the tool has it).',
 } as const;
 
 const issueParam = {
@@ -29,8 +29,9 @@ const brexIssueParam = {
 const csdbDirsParam = {
   type: 'array',
   items: { type: 'string' },
+  deprecated: true,
   description:
-    'CSDB folders to search for BREX by DMC (default: S1000D_CSDB_DIR / the config file; S1000D_SPEC_DIR is always searched for the S1000D default BREX). When given, these folders replace S1000D_CSDB_DIR and the csdbDirs of the config file (they are not added to them); folders that do not exist are skipped and reported in _notes.',
+    'REMOVED in 0.15.0 — do not pass. The CSDB is set by the user at startup (S1000D_CSDB_DIR or "csdbDirs" in the config file); passing this argument returns the error "argument-removed".',
 } as const;
 
 export const tools: ToolDefinition[] = [
@@ -38,6 +39,7 @@ export const tools: ToolDefinition[] = [
     name: 'explain_brex',
     description:
       'List the rules of a BREX data module in readable form: for each rule, the target (XPath), whether it is forbidden / required / optional, the allowed values with their meanings, severity, and the schema context it applies to. Also returns the BREX header (DMC, issue of the BREX, parent BREX, commonInfo, counts). When the same BREX is present at several issues, the largest is explained unless "brexIssue" names one. Use "kind" and "context" to narrow, "offset"/"limit" to page. The header carries the whole commonInfo text whatever "limit" is; pass includeCommonInfo: false to get its length instead.',
+    annotations: { readOnlyHint: true, openWorldHint: false },
     inputSchema: {
       type: 'object',
       properties: {
@@ -85,6 +87,7 @@ export const tools: ToolDefinition[] = [
     name: 'lookup_sns',
     description:
       'Explain what a Standard Numbering System (SNS) code means in a BREX: pass a DMC (the system / subsystem / sub-subsystem / assembly codes are taken from it) or the codes directly. Returns the matched hierarchy with titles; "exact: false" means only a prefix matched.',
+    annotations: { readOnlyHint: true, openWorldHint: false },
     inputSchema: {
       type: 'object',
       properties: {
@@ -108,6 +111,7 @@ export const tools: ToolDefinition[] = [
     name: 'lookup_value',
     description:
       'Explain what a value of an element or attribute means in a BREX, or list the allowed values. Pass "target" as an attribute name (e.g. "securityClassification"), an element name, or an XPath fragment; optionally "value" to check one value. Returns the matching rules with allowed values and their meanings, and whether the value is allowed.',
+    annotations: { readOnlyHint: true, openWorldHint: false },
     inputSchema: {
       type: 'object',
       properties: {
@@ -138,6 +142,7 @@ export const tools: ToolDefinition[] = [
     name: 'list_notations',
     description:
       'List the illustration / multimedia notations (file formats) a BREX allows: the base set (common to all schemas) and the per-schema additions and exclusions. Pass "context" to get the effective rule for one schema: mode "closed" (only the listed notations may be used), "open" (only the excluded ones are forbidden; a BREX with exclusions only) or "unrestricted". Returns an empty base set when the BREX has no notation rules (then the BREX does not restrict notations).',
+    annotations: { readOnlyHint: true, openWorldHint: false },
     inputSchema: {
       type: 'object',
       properties: {
@@ -157,10 +162,15 @@ export const tools: ToolDefinition[] = [
     name: 'check_against_brex',
     description:
       'Check a data module against BREX rules and report violations with location (XPath + line), actual value, rule id, objectUse text and severity. Also accepts a publication module (pm), a comment, a DML, a DDN, a data update file (UPF), an ICN metadata file (IMF) or a SCORM content package: the brexDmRef in the status part of each is followed. When the document has no brexDmRef and no "brex" is given, no layer is checked: "passed" is false, "layers" is empty and _notes says so ("noBrexDmRef" tells whether the absence is allowed: an IMF may omit it). By default follows the document\'s brexDmRef chain (project BREX → … → the BREX that ends the chain by referring to itself: usually the S1000D default BREX found under S1000D_SPEC_DIR) and checks each layer separately; pass "brex" to check against one specific BREX instead or in addition. "target" tells which document was checked: its code as a string in the field for its kind (dmc, pmc, commentCode, dmlCode, ddnCode, updateCode, imfCode or scormContentPackageCode) and "issue" (issueNumber-inWork; a DDN and a comment have none). A code that cannot be read from the document is left out. Does NOT validate against the XML schema (XSD): run schema validation separately. nonContextRules cannot be checked automatically and are returned as manualChecks.',
+    annotations: { readOnlyHint: true, openWorldHint: false },
     inputSchema: {
       type: 'object',
       properties: {
-        path: { type: 'string', description: 'File path of the data module to check.' },
+        path: {
+          type: 'string',
+          description:
+            'File path of the data module to check: absolute, or relative to an input folder (S1000D_INPUT_DIRS) or the CSDB. It must be inside one of them.',
+        },
         xml: {
           type: 'string',
           description: 'The data module as an XML string (alternative to path; max 5 MB).',
@@ -168,7 +178,7 @@ export const tools: ToolDefinition[] = [
         brex: {
           type: 'string',
           description:
-            'A specific BREX (file path or DMC) to check against. With followChain=false it is the only layer; otherwise it is added to the chain. A DMC selects the largest issue of that BREX unless "brexIssue" is given.',
+            'A specific BREX (file path or DMC; a file path follows the same rule as "path") to check against. With followChain=false it is the only layer; otherwise it is added to the chain. A DMC selects the largest issue of that BREX unless "brexIssue" is given.',
         },
         brexIssue: {
           type: 'string',

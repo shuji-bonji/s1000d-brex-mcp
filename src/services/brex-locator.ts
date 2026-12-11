@@ -7,8 +7,7 @@
  */
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import {
-  assertPathAllowed,
-  resolveAllowedDirs,
+  resolveReadPath,
   BrexLocateError,
   baseIssueOfPatch,
   compareIssueInfo,
@@ -32,8 +31,6 @@ export type { LocatedBrex };
 export type LocatedBrexWithNotes = LocatedBrex & { notes: string[] };
 
 export interface LocatorOptions {
-  /** ツール引数の csdbDirs */
-  extraDirs?: string[];
   /** ツール引数の issue。`brex` を省いたとき、どの S1000D の版の既定 BREX を使うか */
   issue?: string;
   /**
@@ -45,38 +42,21 @@ export interface LocatorOptions {
 
 const isDir = (d: string) => existsSync(d) && statSync(d).isDirectory();
 
-/**
- * CSDB として指定されたフォルダーの並び。ツール引数の `csdbDirs` を渡したときはそれだけを使い、
- * 設定（S1000D_CSDB_DIR・設定ファイルの csdbDirs）は使わない。渡さないときは設定を使う
- */
-function requestedCsdbDirs(options: LocatorOptions): string[] {
-  if (options.extraDirs !== undefined && options.extraDirs.length > 0) {
-    // ツールの引数で渡したフォルダーは、許可したフォルダー（S1000D_ALLOWED_DIRS）の中に限る。設定の CSDB は確かめない
-    const allowed = resolveAllowedDirs();
-    options.extraDirs.forEach((d, i) => assertPathAllowed(d, `csdbDirs/${i}`, allowed));
-    return options.extraDirs;
-  }
-  return csdbDirs();
-}
-
-/** 検索対象のフォルダー（ツール引数の csdbDirs があればそれ、無ければ設定の CSDB。最後に配布物） */
-export function searchDirs(options: LocatorOptions = {}): string[] {
-  const dirs = [...requestedCsdbDirs(options)];
+/** 検索対象のフォルダー（設定の CSDB。最後に配布物）。ツール引数の csdbDirs は 0.15.0 で廃止した */
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- 呼ぶ側の形を変えないために残す
+export function searchDirs(_options: LocatorOptions = {}): string[] {
+  const dirs = [...csdbDirs()];
   const spec = specDir();
   if (spec) dirs.push(spec);
   return [...new Set(dirs.filter(isDir))];
 }
 
 /** 使わなかったフォルダー（存在しない、またはフォルダーでない）の注記。無ければ空 */
-export function missingCsdbDirsNotes(options: LocatorOptions = {}): string[] {
-  const missing = [...new Set(requestedCsdbDirs(options).filter((d) => !isDir(d)))];
+export function missingCsdbDirsNotes(): string[] {
+  const missing = [...new Set(csdbDirs().filter((d) => !isDir(d)))];
   if (missing.length === 0) return [];
-  const from =
-    options.extraDirs !== undefined && options.extraDirs.length > 0
-      ? 'the csdbDirs argument'
-      : `${ENV.csdbDirs} / the config file`;
   return [
-    `These CSDB folders from ${from} do not exist or are not folders, and were not searched: ${missing.join(', ')}`,
+    `These CSDB folders from ${ENV.csdbDirs} / the config file do not exist or are not folders, and were not searched: ${missing.join(', ')}`,
   ];
 }
 
@@ -97,7 +77,7 @@ function hint(e: BrexLocateError, options: LocatorOptions): string {
     case 'default-not-found':
       return `No BREX specified and no S1000D default BREX found. Set ${ENV.specDir} to the folder where the S1000D distribution (containing the default BREX, DMC-S1000D-*-04-10-0301-00A-022A-D) is extracted, or pass "brex" as a file path or DMC.${specDir() ? '' : ` ${ENV.specDir} is not set and the config file ${stackConfig().configPath} has no specDir.`}`;
     case 'dmc-not-found':
-      return `${e.message}. Pass "csdbDirs" or set ${ENV.csdbDirs} / ${ENV.specDir}. Searched: ${searchDirs(options).join(', ') || '(no folders configured)'}.`;
+      return `${e.message}. Tell the user to set ${ENV.csdbDirs} (or "csdbDirs" in the config file) / ${ENV.specDir}. Searched: ${searchDirs(options).join(', ') || '(no folders configured)'}.`;
     case 'invalid-spec':
       return `"brex" must be a file path or a DMC: ${e.message}`;
     default:
@@ -235,11 +215,12 @@ export async function locateBrex(
   spec: string | undefined,
   options: LocatorOptions = {},
 ): Promise<LocatedBrexWithNotes> {
-  // brex がファイルのパスのとき（core の locateBrex と同じ判定: .xml で終わるか、そのパスが存在する）は、
-  // 許可したフォルダー（S1000D_ALLOWED_DIRS）の中に限る。DMC で渡したときは CSDB から探すので確かめない
+  // brex がファイルのパスのとき（core の locateBrex と同じ判定: .xml で終わるか、パスの区切りを含むか、そのパスが存在する）は、
+  // 入力フォルダー（S1000D_INPUT_DIRS）か CSDB の中に限り、相対パスはその中で解決する。DMC で渡したときは CSDB から探す
   if (spec !== undefined && spec.trim() !== '') {
     const trimmed = spec.trim();
-    if (/\.xml$/i.test(trimmed) || existsSync(trimmed)) assertPathAllowed(trimmed, 'brex');
+    if (/\.xml$/i.test(trimmed) || /[\\/]/.test(trimmed) || existsSync(trimmed))
+      spec = resolveReadPath(trimmed, 'brex');
   }
   try {
     let located: LocatedBrexWithNotes | undefined;
@@ -265,22 +246,21 @@ export function loadDataModuleXml(
   input: { path?: string; xml?: string },
   maxBytes: number,
 ): string {
-  // path は、許可したフォルダー（S1000D_ALLOWED_DIRS）の外なら、有無も確かめずに断る。xml と一緒に渡されたときも
-  // 確かめる（writer は path へ書き戻すため）
-  if (input.path !== undefined && input.path.trim() !== '') assertPathAllowed(input.path, 'path');
+  // path は、入力フォルダー（S1000D_INPUT_DIRS）か CSDB の中に限り、相対パスはその中で解決する。
+  // 外なら、有無も確かめずに断る。xml と一緒に渡されたときも確かめる
+  const path =
+    input.path !== undefined && input.path.trim() !== ''
+      ? resolveReadPath(input.path.trim(), 'path')
+      : undefined;
   if (input.xml !== undefined && input.xml.trim() !== '') {
     if (Buffer.byteLength(input.xml, 'utf8') > maxBytes)
       throw new ToolInputError('input-error', '/xml', `Inline XML exceeds ${maxBytes} bytes`);
     return input.xml;
   }
-  if (input.path !== undefined && input.path.trim() !== '') {
-    if (!existsSync(input.path))
-      throw new ToolInputError(
-        'file-not-found',
-        '/path',
-        `Data module file not found: ${input.path}`,
-      );
-    return readFileSync(input.path, 'utf8');
+  if (path !== undefined) {
+    if (!existsSync(path))
+      throw new ToolInputError('file-not-found', '/path', `Data module file not found: ${path}`);
+    return readFileSync(path, 'utf8');
   }
   throw new ToolInputError(
     'input-error',

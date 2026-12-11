@@ -23,14 +23,19 @@ function findDir(root: string, name: RegExp): string | undefined {
 }
 
 describe.skipIf(!enabled || !existsSync(specDir))('配布物（既定 BREX と Bike Samples）', () => {
-  let saved: string | undefined;
+  const KEYS = ['S1000D_SPEC_DIR', 'S1000D_INPUT_DIRS', 'S1000D_CSDB_DIR'] as const;
+  const saved: Record<string, string | undefined> = {};
   beforeAll(() => {
-    saved = process.env.S1000D_SPEC_DIR;
+    for (const k of KEYS) saved[k] = process.env[k];
     process.env.S1000D_SPEC_DIR = specDir;
+    // 配布物の中のファイルを、引数の path で読めるようにする（入力の置き場所）
+    process.env.S1000D_INPUT_DIRS = specDir;
   });
   afterAll(() => {
-    if (saved === undefined) delete process.env.S1000D_SPEC_DIR;
-    else process.env.S1000D_SPEC_DIR = saved;
+    for (const k of KEYS) {
+      if (saved[k] === undefined) delete process.env[k];
+      else process.env[k] = saved[k];
+    }
   });
 
   it('explain_brex は BREX を省略すると既定 BREX を読む', async () => {
@@ -64,9 +69,10 @@ describe.skipIf(!enabled || !existsSync(specDir))('配布物（既定 BREX と B
     expect(bike).toBeDefined();
     const files = readdirSync(bike!).filter((f) => /^DMC-S1000DBIKE-.*-041A-A_.*\.XML$/.test(f));
     expect(files.length).toBeGreaterThan(0);
+    // CSDB は起動時の設定だけで決まる（引数の csdbDirs は 0.15.0 で廃止）
+    process.env.S1000D_CSDB_DIR = bike!;
     const r = (await toolHandlers.check_against_brex({
       path: join(bike!, files[0]),
-      csdbDirs: [bike!],
     })) as {
       unresolvedBrex: string[];
       layers: { brex: string; evaluatedRules: number; skipped: unknown[] }[];

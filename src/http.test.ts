@@ -2,6 +2,7 @@
  * Streamable HTTP での起動を確かめる。空いているポートに束縛し、SDK の StreamableHTTPClientTransport で叩く。
  */
 import { request as httpRequest } from 'node:http';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -36,6 +37,10 @@ function rawRequest(
 }
 
 beforeAll(async () => {
+  // 開発機の設定ファイルを読まず、テストデータを CSDB・入力の置き場所にする
+  process.env.S1000D_CONFIG = join(tmpdir(), 's1000d-no-such-config.json');
+  process.env.S1000D_CSDB_DIR = fixtures;
+  process.env.S1000D_INPUT_DIRS = fixtures;
   handle = await serveHttp(() => buildServer(), { port: 0 });
 });
 afterAll(async () => {
@@ -108,7 +113,6 @@ describe('serveHttp', () => {
         name: 'check_against_brex',
         arguments: {
           path: join(fixtures, 'DMC-KENBAIKI-A-10-20-00-00A-040A-D_002-01_JA-JP.XML'),
-          csdbDirs: [fixtures],
         },
       });
       const text = (res.content as { type: string; text: string }[])[0]!.text;
